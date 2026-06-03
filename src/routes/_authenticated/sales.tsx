@@ -110,17 +110,28 @@ function SalesPage() {
                   )}
                 </div>
               </div>
-              {s.status !== "annule" && s.status !== "livre" && (
+              <div className="flex gap-2 mt-3">
+                {s.status !== "annule" && s.status !== "livre" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 text-destructive border-destructive/30 hover:bg-destructive/10"
+                    onClick={() => cancel.mutate(s.id)}
+                    disabled={cancel.isPending}
+                  >
+                    <X className="w-4 h-4 mr-1" /> Annuler
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
-                  className="mt-3 w-full text-destructive border-destructive/30 hover:bg-destructive/10"
-                  onClick={() => cancel.mutate(s.id)}
-                  disabled={cancel.isPending}
+                  className="flex-1 text-destructive border-destructive/30 hover:bg-destructive/10"
+                  onClick={() => { if (confirm("Déplacer cette vente vers la corbeille ?")) del.mutate(s.id); }}
+                  disabled={del.isPending}
                 >
-                  <X className="w-4 h-4 mr-1" /> Annuler
+                  <Trash2 className="w-4 h-4 mr-1" /> Supprimer
                 </Button>
-              )}
+              </div>
             </Card>
           );
         })}
