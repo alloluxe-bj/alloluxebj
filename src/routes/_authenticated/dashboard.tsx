@@ -6,6 +6,15 @@ import { getDashboard } from "@/lib/dashboard.functions";
 import { Card } from "@/components/ui/card";
 import { fmtMoney } from "@/lib/config";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
+import {
+  ShoppingCart,
+  CheckCircle2,
+  XCircle,
+  TrendingUp,
+  TrendingDown,
+  Wallet,
+} from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: DashboardPage,
@@ -27,42 +36,127 @@ function DashboardPage() {
     queryFn: () => fn({ data: { range } }),
   });
 
+  const savings = data?.savings ?? 0;
+  const savingsPositive = savings >= 0;
+
   return (
-    <div className="space-y-4">
-      <div>
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="space-y-1">
         <h2 className="text-2xl font-bold tracking-tight">Tableau de bord</h2>
-        <p className="text-sm text-muted-foreground">Aperçu général de l'activité</p>
+        <p className="text-sm text-muted-foreground">
+          Aperçu général de l'activité
+        </p>
       </div>
 
+      {/* Filters */}
       <Tabs value={range} onValueChange={(v) => setRange(v as typeof range)}>
-        <TabsList className="grid grid-cols-5 w-full">
-          {RANGES.map((r) => <TabsTrigger key={r.v} value={r.v}>{r.label}</TabsTrigger>)}
+        <TabsList className="bg-muted/60 p-1 rounded-full flex w-fit gap-1 h-auto">
+          {RANGES.map((r) => (
+            <TabsTrigger
+              key={r.v}
+              value={r.v}
+              className="rounded-full px-4 py-1.5 text-sm font-medium text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm hover:text-foreground transition-all"
+            >
+              {r.label}
+            </TabsTrigger>
+          ))}
         </TabsList>
       </Tabs>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Stat label="Total ventes" value={data?.total_sales ?? 0} />
-        <Stat label="Ventes livrées" value={data?.delivered ?? 0} />
-        <Stat label="Ventes annulées" value={data?.cancelled ?? 0} className="border-status-cancelled/20" />
-        <Stat label="Bénéfice" value={fmtMoney(data?.profit ?? 0)} valueClass="text-profit" />
-        <Stat label="Dépenses" value={fmtMoney(data?.expenses ?? 0)} valueClass="text-loss" />
-        <Stat
-          label="Économie"
-          value={fmtMoney(data?.savings ?? 0)}
-          valueClass={(data?.savings ?? 0) >= 0 ? "text-profit" : "text-loss"}
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <StatCard
+          icon={ShoppingCart}
+          label="Total ventes"
+          value={data?.total_sales ?? 0}
+          iconClass="bg-primary/10 text-primary"
+        />
+        <StatCard
+          icon={CheckCircle2}
+          label="Ventes livrées"
+          value={data?.delivered ?? 0}
+          iconClass="bg-status-delivered/10 text-status-delivered"
+        />
+        <StatCard
+          icon={XCircle}
+          label="Ventes annulées"
+          value={data?.cancelled ?? 0}
+          iconClass="bg-status-cancelled/10 text-status-cancelled"
+        />
+        <StatCard
+          icon={TrendingUp}
+          label="Bénéfice total"
+          value={fmtMoney(data?.profit ?? 0)}
+          iconClass="bg-profit/10 text-profit"
+          gradient="bg-gradient-to-br from-card to-profit/5"
+          valueClass="text-profit"
+        />
+        <StatCard
+          icon={TrendingDown}
+          label="Total dépenses"
+          value={fmtMoney(data?.expenses ?? 0)}
+          iconClass="bg-loss/10 text-loss"
+          gradient="bg-gradient-to-br from-card to-loss/5"
+          valueClass="text-loss"
+        />
+        <StatCard
+          icon={Wallet}
+          label="Économie restante"
+          value={fmtMoney(savings)}
+          iconClass={
+            savingsPositive
+              ? "bg-profit/10 text-profit"
+              : "bg-loss/10 text-loss"
+          }
+          gradient={
+            savingsPositive
+              ? "bg-gradient-to-br from-card to-profit/5"
+              : "bg-gradient-to-br from-card to-loss/5"
+          }
+          valueClass={savingsPositive ? "text-profit" : "text-loss"}
         />
       </div>
     </div>
   );
 }
 
-function Stat({ label, value, valueClass = "", className = "" }: {
-  label: string; value: string | number; valueClass?: string; className?: string;
+function StatCard({
+  icon: Icon,
+  label,
+  value,
+  valueClass = "",
+  iconClass = "",
+  gradient = "",
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  value: string | number;
+  valueClass?: string;
+  iconClass?: string;
+  gradient?: string;
 }) {
   return (
-    <Card className={`p-4 ${className}`}>
-      <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className={`mt-2 text-2xl font-bold ${valueClass}`}>{value}</div>
+    <Card
+      className={cn(
+        "relative overflow-hidden rounded-2xl p-5 border border-border/40 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300",
+        gradient
+      )}
+    >
+      <div
+        className={cn(
+          "inline-flex items-center justify-center w-10 h-10 rounded-xl mb-3",
+          iconClass
+        )}
+      >
+        <Icon className="w-5 h-5" />
+      </div>
+      <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        {label}
+      </div>
+      <div className={cn("mt-1 text-2xl font-bold tracking-tight", valueClass)}>
+        {value}
+      </div>
     </Card>
   );
 }
