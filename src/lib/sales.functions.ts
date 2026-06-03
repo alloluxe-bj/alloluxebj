@@ -96,6 +96,7 @@ export const listSales = createServerFn({ method: "GET" })
     const { data, error } = await supabase
       .from("sales")
       .select("*")
+      .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(500);
     if (error) throw new Error(error.message);
@@ -120,11 +121,12 @@ export const listDeliveries = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase } = context;
-    // RLS handles visibility for delivery agents (only en_cours / livre).
+    // RLS handles visibility for delivery agents (only en_cours / livre, non-deleted).
     const { data, error } = await supabase
       .from("sales")
       .select("id,article,dimension,color,amount,client_phone,status,delivered_at,created_at")
       .in("status", ["en_cours", "livre"])
+      .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(500);
     if (error) throw new Error(error.message);
@@ -145,4 +147,49 @@ export const confirmDelivery = createServerFn({ method: "POST" })
       entity_type: "sale", entity_id: data.id, action: "delivered",
     });
     return { ok: true };
+  });
+
+export const softDeleteSale = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    const { error } = await supabase
+      .from("sales")
+      .update({ deleted_at: new Date().toISOString() })
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await logHistory(supabase, userId, { entity_type: "sale", entity_id: data.id, action: "deleted" });
+    return { ok: true };
+  });
+
+export const restoreSale = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    const { error } = await supabase
+      .from("sales")
+      .update({ deleted_at: null })
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await logHistory(supabase, userId, { entity_type: "sale", entity_id: data.id, action: "restored" });
+    return { ok: true };
+  });
+
+export const listTrashSales = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    const { data, error } = await supabase
+      .from("sales")
+      .select("*")
+      .not("deleted_at", "is", null)
+      .order("deleted_at", { ascending: false })
+      .limit(500);
+    if (error) throw new Error(error.message);
+    return data ?? [];
   });
