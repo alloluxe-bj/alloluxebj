@@ -7,7 +7,47 @@ export const listExpenses = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { supabase } = context;
     const { data, error } = await supabase
-      .from("expenses").select("*").order("date", { ascending: false }).limit(500);
+      .from("expenses").select("*").is("deleted_at", null)
+      .order("date", { ascending: false }).limit(500);
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  });
+
+export const softDeleteExpense = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const { error } = await supabase.from("expenses")
+      .update({ deleted_at: new Date().toISOString() }).eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await supabase.from("history").insert({
+      entity_type: "expense", entity_id: data.id, action: "deleted", user_id: userId,
+    });
+    return { ok: true };
+  });
+
+export const restoreExpense = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const { error } = await supabase.from("expenses")
+      .update({ deleted_at: null }).eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await supabase.from("history").insert({
+      entity_type: "expense", entity_id: data.id, action: "restored", user_id: userId,
+    });
+    return { ok: true };
+  });
+
+export const listTrashExpenses = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase } = context;
+    const { data, error } = await supabase
+      .from("expenses").select("*").not("deleted_at", "is", null)
+      .order("deleted_at", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
     return data ?? [];
   });
