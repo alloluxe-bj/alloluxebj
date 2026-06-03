@@ -14,6 +14,7 @@ export const Route = createFileRoute("/_authenticated/agents")({
 function AgentsPage() {
   const listFn = useServerFn(listPendingAgents);
   const decideFn = useServerFn(decideAgent);
+  const deleteFn = useServerFn(softDeleteAgent);
   const qc = useQueryClient();
   const { data: agents = [] } = useQuery({ queryKey: ["agents"], queryFn: () => listFn() });
 
@@ -23,6 +24,11 @@ function AgentsPage() {
       qc.invalidateQueries();
       toast.success(vars.decision === "approve" ? "Agent approuvé" : "Agent rejeté");
     },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const del = useMutation({
+    mutationFn: (userId: string) => deleteFn({ data: { userId } }),
+    onSuccess: () => { qc.invalidateQueries(); toast.success("Agent déplacé vers la corbeille"); },
     onError: (e: any) => toast.error(e.message),
   });
 
