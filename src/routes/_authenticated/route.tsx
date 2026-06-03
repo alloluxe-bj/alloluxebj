@@ -46,13 +46,18 @@ function AuthLayout() {
     return <div className="min-h-screen flex items-center justify-center text-muted-foreground">Chargement…</div>;
   }
 
-  if (!me?.profile || me.profile.status !== "approved") {
+  if (!me?.profile || me.profile.status !== "approved" || (me.profile as any).deleted_at) {
+    const deleted = !!(me?.profile as any)?.deleted_at;
     return (
       <div className="min-h-screen flex items-center justify-center px-4 text-center">
         <div>
-          <h2 className="text-xl font-semibold mb-2">Compte en attente</h2>
+          <h2 className="text-xl font-semibold mb-2">
+            {deleted ? "Compte supprimé" : "Compte en attente"}
+          </h2>
           <p className="text-muted-foreground text-sm mb-4">
-            Votre compte doit être approuvé par l'administrateur.
+            {deleted
+              ? "Votre compte a été supprimé par l'administrateur."
+              : "Votre compte doit être approuvé par l'administrateur."}
           </p>
           <button
             className="rounded-md bg-primary text-primary-foreground px-4 py-2 text-sm"
@@ -73,6 +78,7 @@ function AuthLayout() {
         { to: "/deliveries", label: "Livr.", icon: Truck },
         { to: "/expenses", label: "Dépenses", icon: Wallet },
         { to: "/agents", label: "Agents", icon: Users },
+        { to: "/trash", label: "Corbeille", icon: Trash2 },
       ]
     : [{ to: "/deliveries", label: "Livraisons", icon: Truck }];
 
