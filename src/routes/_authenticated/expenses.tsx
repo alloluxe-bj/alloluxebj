@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { listExpenses, createExpense } from "@/lib/expenses.functions";
+import { listExpenses, createExpense, softDeleteExpense } from "@/lib/expenses.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { fmtMoney } from "@/lib/config";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
@@ -19,8 +19,15 @@ export const Route = createFileRoute("/_authenticated/expenses")({
 
 function ExpensesPage() {
   const fn = useServerFn(listExpenses);
+  const deleteFn = useServerFn(softDeleteExpense);
+  const qc = useQueryClient();
   const { data: items = [] } = useQuery({ queryKey: ["expenses"], queryFn: () => fn() });
   const total = items.reduce((a: number, e: any) => a + Number(e.amount), 0);
+  const del = useMutation({
+    mutationFn: (id: string) => deleteFn({ data: { id } }),
+    onSuccess: () => { qc.invalidateQueries(); toast.success("Déplacée vers la corbeille"); },
+    onError: (e: any) => toast.error(e.message),
+  });
 
   return (
     <div className="space-y-4">
@@ -40,7 +47,17 @@ function ExpensesPage() {
               <div className="text-xs text-muted-foreground">{e.date}</div>
               {e.note && <div className="text-sm text-muted-foreground mt-1">{e.note}</div>}
             </div>
-            <div className="text-loss font-bold">{fmtMoney(Number(e.amount))}</div>
+            <div className="flex flex-col items-end gap-2">
+              <div className="text-loss font-bold">{fmtMoney(Number(e.amount))}</div>
+              <Button
+                variant="ghost" size="sm"
+                className="text-destructive hover:bg-destructive/10 h-7 px-2"
+                onClick={() => { if (confirm("Déplacer cette dépense vers la corbeille ?")) del.mutate(e.id); }}
+                disabled={del.isPending}
+              >
+                <Trash2 className="w-4 h-4" />
+              </Button>
+            </div>
           </Card>
         ))}
         {items.length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune dépense.</p>}

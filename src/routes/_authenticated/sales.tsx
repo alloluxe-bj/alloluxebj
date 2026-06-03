@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
-import { listSales, createSale, cancelSale } from "@/lib/sales.functions";
+import { listSales, createSale, cancelSale, softDeleteSale } from "@/lib/sales.functions";
 import { ARTICLES, COLORS, STATUS_META, fmtMoney, getArticleLabel, type SaleStatus } from "@/lib/config";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Plus, X } from "lucide-react";
+import { Plus, X, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/sales")({
@@ -20,6 +20,7 @@ export const Route = createFileRoute("/_authenticated/sales")({
 function SalesPage() {
   const listFn = useServerFn(listSales);
   const cancelFn = useServerFn(cancelSale);
+  const deleteFn = useServerFn(softDeleteSale);
   const qc = useQueryClient();
   const { data: sales = [] } = useQuery({ queryKey: ["sales"], queryFn: () => listFn() });
 
@@ -36,6 +37,11 @@ function SalesPage() {
   const cancel = useMutation({
     mutationFn: (id: string) => cancelFn({ data: { id } }),
     onSuccess: () => { qc.invalidateQueries(); toast.success("Vente annulée"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => deleteFn({ data: { id } }),
+    onSuccess: () => { qc.invalidateQueries(); toast.success("Vente déplacée vers la corbeille"); },
     onError: (e: any) => toast.error(e.message),
   });
 
@@ -104,17 +110,28 @@ function SalesPage() {
                   )}
                 </div>
               </div>
-              {s.status !== "annule" && s.status !== "livre" && (
+              <div className="flex gap-2 mt-3">
+                {s.status !== "annule" && s.status !== "livre" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 text-destructive border-destructive/30 hover:bg-destructive/10"
+                    onClick={() => cancel.mutate(s.id)}
+                    disabled={cancel.isPending}
+                  >
+                    <X className="w-4 h-4 mr-1" /> Annuler
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
-                  className="mt-3 w-full text-destructive border-destructive/30 hover:bg-destructive/10"
-                  onClick={() => cancel.mutate(s.id)}
-                  disabled={cancel.isPending}
+                  className="flex-1 text-destructive border-destructive/30 hover:bg-destructive/10"
+                  onClick={() => { if (confirm("Déplacer cette vente vers la corbeille ?")) del.mutate(s.id); }}
+                  disabled={del.isPending}
                 >
-                  <X className="w-4 h-4 mr-1" /> Annuler
+                  <Trash2 className="w-4 h-4 mr-1" /> Supprimer
                 </Button>
-              )}
+              </div>
             </Card>
           );
         })}

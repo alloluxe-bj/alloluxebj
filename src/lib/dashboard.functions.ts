@@ -15,8 +15,10 @@ export const getDashboard = createServerFn({ method: "GET" })
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
     const [{ data: sales }, { data: expenses }] = await Promise.all([
-      supabase.from("sales").select("status,amount,supplier_price,created_at,delivered_at").gte("created_at", since),
-      supabase.from("expenses").select("amount,date").gte("date", since.slice(0, 10)),
+      supabase.from("sales").select("status,amount,supplier_price,created_at,delivered_at")
+        .gte("created_at", since).is("deleted_at", null),
+      supabase.from("expenses").select("amount,date")
+        .gte("date", since.slice(0, 10)).is("deleted_at", null),
     ]);
 
     const s = sales ?? [];
