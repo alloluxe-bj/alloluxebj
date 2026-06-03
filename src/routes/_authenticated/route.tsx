@@ -5,7 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { getMe } from "@/lib/auth.functions";
 import { activateScheduled } from "@/lib/sales.functions";
 import {
-  LayoutDashboard, ShoppingBag, Truck, Wallet, Users, History, LogOut,
+  LayoutDashboard, ShoppingBag, Truck, Wallet, Users, History, LogOut, Trash2,
 } from "lucide-react";
 import { useEffect } from "react";
 
