@@ -31,7 +31,7 @@ function AuthLayout() {
   });
 
   const activate = useMutation({
-    mutationFn: () => activateFn({ data: undefined as never }),
+    mutationFn: () => activateFn(),
     onSuccess: (r) => {
       if (r?.activated) qc.invalidateQueries();
     },
