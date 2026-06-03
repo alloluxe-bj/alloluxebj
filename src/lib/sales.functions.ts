@@ -24,6 +24,7 @@ export const activateScheduled = createServerFn({ method: "POST" })
       .from("sales")
       .select("id,article,dimension,client_phone")
       .eq("status", "programmee")
+      .is("deleted_at", null)
       .lte("scheduled_delivery_date", today);
     if (!due?.length) return { activated: 0 };
 
