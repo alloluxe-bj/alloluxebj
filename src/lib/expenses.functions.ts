@@ -52,6 +52,19 @@ export const listTrashExpenses = createServerFn({ method: "GET" })
     return data ?? [];
   });
 
+export const permanentDeleteExpense = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const { error } = await supabase.from("expenses").delete().eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await supabase.from("history").insert({
+      entity_type: "expense", entity_id: data.id, action: "permanently_deleted", user_id: userId,
+    });
+    return { ok: true };
+  });
+
 export const createExpense = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) =>

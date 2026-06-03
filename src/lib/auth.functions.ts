@@ -108,3 +108,25 @@ export const listTrashAgents = createServerFn({ method: "GET" })
     if (error) throw new Error(error.message);
     return data ?? [];
   });
+
+export const permanentDeleteAgent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ userId: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    await assertAdmin(supabase, userId);
+    if (data.userId === userId) throw new Error("Vous ne pouvez pas vous supprimer");
+
+    // Remove roles first, then profile, then auth user so they cannot log in anymore
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("user_roles").delete().eq("user_id", data.userId);
+    const { error: profileErr } = await supabaseAdmin.from("profiles").delete().eq("id", data.userId);
+    if (profileErr) throw new Error(profileErr.message);
+    const { error: authErr } = await supabaseAdmin.auth.admin.deleteUser(data.userId);
+    if (authErr) throw new Error(authErr.message);
+
+    await supabase.from("history").insert({
+      entity_type: "agent", entity_id: data.userId, action: "permanently_deleted", user_id: userId,
+    });
+    return { ok: true };
+  });

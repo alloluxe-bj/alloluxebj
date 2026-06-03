@@ -193,3 +193,17 @@ export const listTrashSales = createServerFn({ method: "GET" })
     if (error) throw new Error(error.message);
     return data ?? [];
   });
+
+export const permanentDeleteSale = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    const { error } = await supabase.from("sales").delete().eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await logHistory(supabase, userId, {
+      entity_type: "sale", entity_id: data.id, action: "permanently_deleted",
+    });
+    return { ok: true };
+  });
