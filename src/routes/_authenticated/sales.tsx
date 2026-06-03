@@ -20,6 +20,7 @@ export const Route = createFileRoute("/_authenticated/sales")({
 function SalesPage() {
   const listFn = useServerFn(listSales);
   const cancelFn = useServerFn(cancelSale);
+  const deleteFn = useServerFn(softDeleteSale);
   const qc = useQueryClient();
   const { data: sales = [] } = useQuery({ queryKey: ["sales"], queryFn: () => listFn() });
 
@@ -36,6 +37,11 @@ function SalesPage() {
   const cancel = useMutation({
     mutationFn: (id: string) => cancelFn({ data: { id } }),
     onSuccess: () => { qc.invalidateQueries(); toast.success("Vente annulée"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => deleteFn({ data: { id } }),
+    onSuccess: () => { qc.invalidateQueries(); toast.success("Vente déplacée vers la corbeille"); },
     onError: (e: any) => toast.error(e.message),
   });
 
