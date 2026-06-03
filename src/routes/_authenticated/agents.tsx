@@ -66,14 +66,22 @@ function AgentsPage() {
       <section className="space-y-3">
         <h3 className="text-sm font-semibold uppercase text-muted-foreground">Autres comptes</h3>
         {others.map((a: any) => (
-          <Card key={a.id} className="p-3 flex justify-between items-center">
-            <div>
-              <div className="font-medium text-sm">{a.full_name}</div>
-              <div className="text-xs text-muted-foreground">{a.email}</div>
+          <Card key={a.id} className="p-3 flex justify-between items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-sm truncate">{a.full_name}</div>
+              <div className="text-xs text-muted-foreground truncate">{a.email}</div>
             </div>
-            <span className={`text-[11px] px-2 py-0.5 rounded-full ${
+            <span className={`text-[11px] px-2 py-0.5 rounded-full shrink-0 ${
               a.status === "approved" ? "bg-status-delivered/20 text-status-delivered" : "bg-status-cancelled/20 text-status-cancelled"
             }`}>{a.status}</span>
+            <Button
+              variant="ghost" size="sm"
+              className="text-destructive hover:bg-destructive/10 h-8 px-2 shrink-0"
+              onClick={() => { if (confirm("Supprimer ce livreur ? Il ne pourra plus se connecter.")) del.mutate(a.id); }}
+              disabled={del.isPending}
+            >
+              <Trash2 className="w-4 h-4" />
+            </Button>
           </Card>
         ))}
       </section>
