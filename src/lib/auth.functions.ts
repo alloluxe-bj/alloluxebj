@@ -14,22 +14,54 @@ export const getMe = createServerFn({ method: "GET" })
     return {
       userId,
       profile,
-      isAdmin: roleList.includes("admin"),
-      isDelivery: roleList.includes("delivery"),
+      isAdmin: roleList.includes("admin" as any),
+      isDelivery: roleList.includes("delivery" as any),
+      isAssistant: roleList.includes("assistant" as any),
     };
   });
 
+async function assertAdmin(supabase: any, userId: string) {
+  const { data } = await supabase.from("user_roles").select("role").eq("user_id", userId);
+  if (!(data ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
+}
+
+// Pending + approved livreurs (no assistants — they have their own page)
 export const listPendingAgents = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { supabase } = context;
+    const { supabase, userId } = context;
+    await assertAdmin(supabase, userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Profiles that are NOT assistants (we want livreur candidates only)
+    const { data: assistantRoles } = await supabaseAdmin
+      .from("user_roles").select("user_id").eq("role", "assistant" as any);
+    const assistantIds = new Set((assistantRoles ?? []).map((r: any) => r.user_id));
+    const { data: adminRoles } = await supabaseAdmin
+      .from("user_roles").select("user_id").eq("role", "admin" as any);
+    const adminIds = new Set((adminRoles ?? []).map((r: any) => r.user_id));
+
     const { data, error } = await supabase
       .from("profiles")
       .select("id,email,full_name,status,created_at,deleted_at")
       .is("deleted_at", null)
       .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);
-    return data ?? [];
+    return (data ?? []).filter((p: any) => !assistantIds.has(p.id) && !adminIds.has(p.id));
+  });
+
+export const listAssistants = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    await assertAdmin(supabase, userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: roles } = await supabaseAdmin
+      .from("user_roles").select("user_id").eq("role", "assistant" as any);
+    const ids = (roles ?? []).map((r: any) => r.user_id);
+    if (ids.length === 0) return [];
+    const { data: profiles } = await supabaseAdmin
+      .from("profiles").select("id,email,full_name,status,created_at,deleted_at").in("id", ids);
+    return (profiles ?? []).filter((p: any) => !p.deleted_at);
   });
 
 export const decideAgent = createServerFn({ method: "POST" })
@@ -42,27 +74,29 @@ export const decideAgent = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
-    const { data: meRoles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
-    if (!meRoles?.some((r) => r.role === "admin")) throw new Error("Admin only");
-
+    await assertAdmin(supabase, userId);
     const newStatus = data.decision === "approve" ? "approved" : "rejected";
     const { error } = await supabase.from("profiles").update({ status: newStatus }).eq("id", data.userId);
     if (error) throw new Error(error.message);
-
     if (data.decision === "approve") {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      await supabaseAdmin.from("user_roles").upsert(
-        { user_id: data.userId, role: "delivery" },
-        { onConflict: "user_id,role" },
-      );
+      // Only add delivery role if the user doesn't already have a non-livreur role
+      const { data: existing } = await supabaseAdmin
+        .from("user_roles").select("role").eq("user_id", data.userId);
+      const hasRole = (existing ?? []).length > 0;
+      if (!hasRole) {
+        await supabaseAdmin.from("user_roles").upsert(
+          { user_id: data.userId, role: "delivery" as any },
+          { onConflict: "user_id,role" },
+        );
+      }
     }
+    await supabase.from("history").insert({
+      entity_type: "agent", entity_id: data.userId, action: data.decision,
+      user_id: userId,
+    });
     return { ok: true };
   });
-
-async function assertAdmin(supabase: any, userId: string) {
-  const { data } = await supabase.from("user_roles").select("role").eq("user_id", userId);
-  if (!(data ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
-}
 
 export const softDeleteAgent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -116,15 +150,12 @@ export const permanentDeleteAgent = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     await assertAdmin(supabase, userId);
     if (data.userId === userId) throw new Error("Vous ne pouvez pas vous supprimer");
-
-    // Remove roles first, then profile, then auth user so they cannot log in anymore
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     await supabaseAdmin.from("user_roles").delete().eq("user_id", data.userId);
     const { error: profileErr } = await supabaseAdmin.from("profiles").delete().eq("id", data.userId);
     if (profileErr) throw new Error(profileErr.message);
     const { error: authErr } = await supabaseAdmin.auth.admin.deleteUser(data.userId);
     if (authErr) throw new Error(authErr.message);
-
     await supabase.from("history").insert({
       entity_type: "agent", entity_id: data.userId, action: "permanently_deleted", user_id: userId,
     });

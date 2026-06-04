@@ -14,10 +14,12 @@ export const getDashboard = createServerFn({ method: "GET" })
     const days = RANGES[data.range];
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
-    const [{ data: sales }, { data: expenses }] = await Promise.all([
-      supabase.from("sales").select("status,amount,supplier_price,created_at,delivered_at")
+    const [{ data: sales }, { data: expenses }, oi] = await Promise.all([
+      supabase.from("sales").select("status,amount,supplier_price,assistant_gain,created_at,delivered_at")
         .gte("created_at", since).is("deleted_at", null),
       supabase.from("expenses").select("amount,date")
+        .gte("date", since.slice(0, 10)).is("deleted_at", null),
+      (supabase as any).from("other_income").select("amount,date")
         .gte("date", since.slice(0, 10)).is("deleted_at", null),
     ]);
 
@@ -25,7 +27,11 @@ export const getDashboard = createServerFn({ method: "GET" })
     const total = s.length;
     const livre = s.filter((x: any) => x.status === "livre");
     const annule = s.filter((x: any) => x.status === "annule").length;
-    const profit = livre.reduce((acc: number, x: any) => acc + (Number(x.amount) - Number(x.supplier_price)), 0);
+    // Per spec: global profit = (profit vente - assistant_gain)
+    const profitFromSales = livre.reduce((acc: number, x: any) =>
+      acc + (Number(x.amount) - Number(x.supplier_price) - Number(x.assistant_gain || 0)), 0);
+    const otherIncomeTotal = (oi.data ?? []).reduce((a: number, e: any) => a + Number(e.amount), 0);
+    const profit = profitFromSales + otherIncomeTotal;
     const totalExpenses = (expenses ?? []).reduce((a: number, e: any) => a + Number(e.amount), 0);
 
     return {
@@ -33,7 +39,42 @@ export const getDashboard = createServerFn({ method: "GET" })
       delivered: livre.length,
       cancelled: annule,
       profit,
+      other_income: otherIncomeTotal,
       expenses: totalExpenses,
       savings: profit - totalExpenses,
     };
+  });
+
+// Admin view of per-assistant performance.
+export const getAssistantsOverview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
+    if (!(roles ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: assistantRoles } = await supabaseAdmin
+      .from("user_roles").select("user_id").eq("role", "assistant" as any);
+    const ids = (assistantRoles ?? []).map((r: any) => r.user_id);
+    if (ids.length === 0) return [];
+    const { data: profiles } = await supabaseAdmin
+      .from("profiles").select("id,full_name,email,status,deleted_at").in("id", ids);
+    const list = (profiles ?? []).filter((p: any) => !p.deleted_at);
+    const out: any[] = [];
+    for (const p of list) {
+      const { data: sales } = await supabaseAdmin
+        .from("sales").select("status,amount,supplier_price,assistant_gain")
+        .eq("assistant_id", p.id).is("deleted_at", null);
+      const total = sales?.length ?? 0;
+      const livre = (sales ?? []).filter((x: any) => x.status === "livre");
+      const cancelled = (sales ?? []).filter((x: any) => x.status === "annule").length;
+      const gains = livre.reduce((s: number, x: any) => s + Number(x.assistant_gain || 0), 0);
+      const profit = livre.reduce((s: number, x: any) =>
+        s + (Number(x.amount) - Number(x.supplier_price) - Number(x.assistant_gain || 0)), 0);
+      out.push({
+        id: p.id, full_name: p.full_name, email: p.email, status: p.status,
+        total, delivered: livre.length, cancelled, gains, profit,
+      });
+    }
+    return out;
   });

@@ -14,6 +14,33 @@ export type Database = {
   }
   public: {
     Tables: {
+      custom_articles: {
+        Row: {
+          created_at: string
+          created_by: string
+          dimension: string
+          id: string
+          name: string
+          supplier_price: number
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          dimension: string
+          id?: string
+          name: string
+          supplier_price: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          dimension?: string
+          id?: string
+          name?: string
+          supplier_price?: number
+        }
+        Relationships: []
+      }
       expenses: {
         Row: {
           amount: number
@@ -77,6 +104,39 @@ export type Database = {
         }
         Relationships: []
       }
+      other_income: {
+        Row: {
+          amount: number
+          created_at: string
+          created_by: string
+          date: string
+          deleted_at: string | null
+          id: string
+          note: string | null
+          title: string
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          created_by: string
+          date?: string
+          deleted_at?: string | null
+          id?: string
+          note?: string | null
+          title: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          created_by?: string
+          date?: string
+          deleted_at?: string | null
+          id?: string
+          note?: string | null
+          title?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string
@@ -108,6 +168,10 @@ export type Database = {
         Row: {
           amount: number
           article: string
+          assigned_to: string | null
+          assistant_gain: number
+          assistant_id: string | null
+          cancellation_reason: string | null
           client_phone: string
           color: string
           created_at: string
@@ -117,6 +181,8 @@ export type Database = {
           delivered_by: string | null
           dimension: string
           id: string
+          is_unassigned: boolean
+          items: Json | null
           scheduled_delivery_date: string | null
           status: Database["public"]["Enums"]["sale_status"]
           supplier_price: number
@@ -125,6 +191,10 @@ export type Database = {
         Insert: {
           amount: number
           article: string
+          assigned_to?: string | null
+          assistant_gain?: number
+          assistant_id?: string | null
+          cancellation_reason?: string | null
           client_phone: string
           color: string
           created_at?: string
@@ -134,6 +204,8 @@ export type Database = {
           delivered_by?: string | null
           dimension: string
           id?: string
+          is_unassigned?: boolean
+          items?: Json | null
           scheduled_delivery_date?: string | null
           status?: Database["public"]["Enums"]["sale_status"]
           supplier_price: number
@@ -142,6 +214,10 @@ export type Database = {
         Update: {
           amount?: number
           article?: string
+          assigned_to?: string | null
+          assistant_gain?: number
+          assistant_id?: string | null
+          cancellation_reason?: string | null
           client_phone?: string
           color?: string
           created_at?: string
@@ -151,6 +227,8 @@ export type Database = {
           delivered_by?: string | null
           dimension?: string
           id?: string
+          is_unassigned?: boolean
+          items?: Json | null
           scheduled_delivery_date?: string | null
           status?: Database["public"]["Enums"]["sale_status"]
           supplier_price?: number
@@ -190,7 +268,7 @@ export type Database = {
       }
     }
     Enums: {
-      app_role: "admin" | "delivery"
+      app_role: "admin" | "delivery" | "assistant"
       profile_status: "pending" | "approved" | "rejected"
       sale_status: "programmee" | "en_cours" | "livre" | "annule"
     }
@@ -320,7 +398,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "delivery"],
+      app_role: ["admin", "delivery", "assistant"],
       profile_status: ["pending", "approved", "rejected"],
       sale_status: ["programmee", "en_cours", "livre", "annule"],
     },

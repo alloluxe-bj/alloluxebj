@@ -41,7 +41,7 @@ function ExpensesPage() {
 
       <div className="space-y-3">
         {items.map((e: any) => (
-          <Card key={e.id} className="p-4 flex justify-between items-start gap-3">
+          <Card key={e.id} className="p-4 rounded-2xl shadow-sm flex justify-between items-start gap-3">
             <div className="flex-1 min-w-0">
               <div className="font-semibold">{e.title}</div>
               <div className="text-xs text-muted-foreground">{e.date}</div>
