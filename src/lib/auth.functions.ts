@@ -56,11 +56,12 @@ export const listAssistants = createServerFn({ method: "GET" })
     await assertAdmin(supabase, userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: roles } = await supabaseAdmin
-      .from("user_roles").select("user_id, profiles!inner(id,email,full_name,status,created_at,deleted_at)")
-      .eq("role", "assistant" as any);
-    return (roles ?? [])
-      .filter((r: any) => !r.profiles?.deleted_at)
-      .map((r: any) => r.profiles);
+      .from("user_roles").select("user_id").eq("role", "assistant" as any);
+    const ids = (roles ?? []).map((r: any) => r.user_id);
+    if (ids.length === 0) return [];
+    const { data: profiles } = await supabaseAdmin
+      .from("profiles").select("id,email,full_name,status,created_at,deleted_at").in("id", ids);
+    return (profiles ?? []).filter((p: any) => !p.deleted_at);
   });
 
 export const decideAgent = createServerFn({ method: "POST" })

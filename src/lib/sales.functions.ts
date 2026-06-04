@@ -230,19 +230,21 @@ export const listAvailableLivreurs = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     if (!(await isAdmin(supabase, userId)) && !(await isAssistant(supabase, userId))) return [];
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: livreurs } = await supabaseAdmin
-      .from("user_roles").select("user_id, profiles!inner(id,full_name,email,status,deleted_at)")
-      .eq("role", "delivery" as any);
-    const approved = (livreurs ?? []).filter((r: any) =>
-      r.profiles?.status === "approved" && !r.profiles?.deleted_at);
-
+    const { data: roles } = await supabaseAdmin
+      .from("user_roles").select("user_id").eq("role", "delivery" as any);
+    const ids = (roles ?? []).map((r: any) => r.user_id);
+    if (ids.length === 0) return [];
+    const { data: profiles } = await supabaseAdmin
+      .from("profiles").select("id,full_name,email,status,deleted_at").in("id", ids);
+    const approved = (profiles ?? []).filter((p: any) =>
+      p.status === "approved" && !p.deleted_at);
     const { data: busy } = await supabaseAdmin
       .from("sales").select("assigned_to")
       .eq("status", "en_cours").is("deleted_at", null).not("assigned_to", "is", null);
     const busyIds = new Set((busy ?? []).map((b: any) => b.assigned_to));
     return approved
-      .filter((r: any) => !busyIds.has(r.user_id))
-      .map((r: any) => ({ id: r.user_id, full_name: r.profiles.full_name, email: r.profiles.email }));
+      .filter((p: any) => !busyIds.has(p.id))
+      .map((p: any) => ({ id: p.id, full_name: p.full_name, email: p.email }));
   });
 
 export const softDeleteSale = createServerFn({ method: "POST" })

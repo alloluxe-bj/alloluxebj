@@ -53,15 +53,18 @@ export const getAssistantsOverview = createServerFn({ method: "GET" })
     const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
     if (!(roles ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: assistants } = await supabaseAdmin
-      .from("user_roles").select("user_id, profiles!inner(full_name,email,status,deleted_at)")
-      .eq("role", "assistant" as any);
-    const list = (assistants ?? []).filter((a: any) => !a.profiles?.deleted_at);
+    const { data: assistantRoles } = await supabaseAdmin
+      .from("user_roles").select("user_id").eq("role", "assistant" as any);
+    const ids = (assistantRoles ?? []).map((r: any) => r.user_id);
+    if (ids.length === 0) return [];
+    const { data: profiles } = await supabaseAdmin
+      .from("profiles").select("id,full_name,email,status,deleted_at").in("id", ids);
+    const list = (profiles ?? []).filter((p: any) => !p.deleted_at);
     const out: any[] = [];
-    for (const a of list) {
+    for (const p of list) {
       const { data: sales } = await supabaseAdmin
         .from("sales").select("status,amount,supplier_price,assistant_gain")
-        .eq("assistant_id", a.user_id).is("deleted_at", null);
+        .eq("assistant_id", p.id).is("deleted_at", null);
       const total = sales?.length ?? 0;
       const livre = (sales ?? []).filter((x: any) => x.status === "livre");
       const cancelled = (sales ?? []).filter((x: any) => x.status === "annule").length;
@@ -69,9 +72,8 @@ export const getAssistantsOverview = createServerFn({ method: "GET" })
       const profit = livre.reduce((s: number, x: any) =>
         s + (Number(x.amount) - Number(x.supplier_price) - Number(x.assistant_gain || 0)), 0);
       out.push({
-        id: a.user_id, full_name: a.profiles.full_name, email: a.profiles.email,
-        status: a.profiles.status, total, delivered: livre.length, cancelled,
-        gains, profit,
+        id: p.id, full_name: p.full_name, email: p.email, status: p.status,
+        total, delivered: livre.length, cancelled, gains, profit,
       });
     }
     return out;
