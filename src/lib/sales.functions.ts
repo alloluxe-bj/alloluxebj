@@ -137,10 +137,9 @@ export const listSales = createServerFn({ method: "GET" })
     const admin = await isAdmin(supabase, userId);
     const assistant = await isAssistant(supabase, userId);
     if (!admin && !assistant) throw new Error("Non autorisé");
-    let q = supabase.from("sales").select("*").is("deleted_at", null)
-      .order("created_at", { ascending: false }).limit(500);
-    if (!admin && assistant) q = q.eq("assistant_id", userId);
-    const { data, error } = await q;
+    const base = supabase.from("sales").select("*").is("deleted_at", null);
+    const filtered = !admin && assistant ? base.eq("assistant_id", userId) : base;
+    const { data, error } = await filtered.order("created_at", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
     return data ?? [];
   });
