@@ -4,8 +4,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getMe } from "@/lib/auth.functions";
 import { activateScheduled } from "@/lib/sales.functions";
+import { notify, requestNotificationPermission } from "@/lib/notify";
 import {
   LayoutDashboard, ShoppingBag, Truck, Wallet, Users, History, LogOut, Trash2,
+  PiggyBank, UserCog,
 } from "lucide-react";
 import { useEffect } from "react";
 
@@ -32,15 +34,46 @@ function AuthLayout() {
 
   const activate = useMutation({
     mutationFn: () => activateFn(),
-    onSuccess: (r) => {
-      if (r?.activated) qc.invalidateQueries();
-    },
+    onSuccess: (r) => { if (r?.activated) qc.invalidateQueries(); },
   });
 
   useEffect(() => {
     if (me?.isAdmin) activate.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.isAdmin]);
+
+  // Ask once for browser notification permission.
+  useEffect(() => { requestNotificationPermission(); }, []);
+
+  // Realtime: notify the right user on sale insert / delivery.
+  useEffect(() => {
+    if (!me?.profile) return;
+    const channel = supabase
+      .channel("sales-changes")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "sales" }, (payload) => {
+        const row: any = payload.new;
+        if (!row) return;
+        // Livreur sees new deliveries (assigned to me OR unassigned fallback)
+        if (me.isDelivery && row.status === "en_cours"
+          && (row.assigned_to === me.userId || row.is_unassigned)) {
+          notify({ title: "🚚 Nouvelle livraison disponible", body: "Veuillez vérifier l'application." });
+          qc.invalidateQueries({ queryKey: ["deliveries"] });
+        }
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "sales" }, (payload) => {
+        const row: any = payload.new;
+        if (!row) return;
+        // Admin gets notified when a delivery is confirmed.
+        if (me.isAdmin && row.status === "livre") {
+          notify({ title: "✅ Livraison effectuée", body: "Une livraison vient d'être confirmée." });
+          qc.invalidateQueries();
+        }
+        // Livreur invalidates when an unassigned sale is claimed.
+        if (me.isDelivery) qc.invalidateQueries({ queryKey: ["deliveries"] });
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [me?.userId, me?.isAdmin, me?.isDelivery, qc, me?.profile]);
 
   if (isLoading) {
     return <div className="min-h-screen flex items-center justify-center text-muted-foreground">Chargement…</div>;
@@ -62,39 +95,46 @@ function AuthLayout() {
           <button
             className="rounded-md bg-primary text-primary-foreground px-4 py-2 text-sm"
             onClick={async () => { await supabase.auth.signOut(); router.navigate({ to: "/auth" }); }}
-          >
-            Se déconnecter
-          </button>
+          >Se déconnecter</button>
         </div>
       </div>
     );
   }
 
   const isAdmin = me.isAdmin;
+  const isAssistant = me.isAssistant;
   const navItems = isAdmin
     ? [
         { to: "/dashboard", label: "Tableau", icon: LayoutDashboard },
         { to: "/sales", label: "Ventes", icon: ShoppingBag },
         { to: "/deliveries", label: "Livr.", icon: Truck },
         { to: "/expenses", label: "Dépenses", icon: Wallet },
-        { to: "/agents", label: "Agents", icon: Users },
-        { to: "/trash", label: "Corbeille", icon: Trash2 },
+        { to: "/other-income", label: "Entrées", icon: PiggyBank },
+        { to: "/agents", label: "Équipe", icon: UserCog },
+        { to: "/trash", label: "Corb.", icon: Trash2 },
+      ]
+    : isAssistant
+    ? [
+        { to: "/assistant", label: "Tableau", icon: LayoutDashboard },
+        { to: "/sales", label: "Ventes", icon: ShoppingBag },
       ]
     : [{ to: "/deliveries", label: "Livraisons", icon: Truck }];
 
+  const roleLabel = isAdmin ? "Administrateur" : isAssistant ? "Assistant" : "Livreur";
+
   return (
-    <div className="min-h-screen flex flex-col pb-20">
-      <header className="sticky top-0 z-30 bg-card border-b">
+    <div className="min-h-screen flex flex-col pb-24 bg-gradient-to-b from-background to-secondary/30">
+      <header className="sticky top-0 z-30 bg-card/95 backdrop-blur border-b shadow-sm">
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
           <div>
             <h1 className="text-lg font-bold text-primary">AllôLuxe</h1>
             <p className="text-[11px] text-muted-foreground">
-              {isAdmin ? "Administrateur" : "Livreur"} · {me.profile.full_name}
+              {roleLabel} · {me.profile.full_name}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             {isAdmin && (
-              <Link to="/history" className="text-xs text-muted-foreground hover:text-foreground">
+              <Link to="/history" className="text-muted-foreground hover:text-foreground" aria-label="Historique">
                 <History className="w-5 h-5" />
               </Link>
             )}
@@ -109,18 +149,19 @@ function AuthLayout() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-4">
+      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5">
         <Outlet />
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-card border-t z-30">
-        <div className="max-w-3xl mx-auto grid" style={{ gridTemplateColumns: `repeat(${navItems.length}, minmax(0,1fr))` }}>
+      <nav className="fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur border-t z-30 shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
+        <div className="max-w-3xl mx-auto grid"
+          style={{ gridTemplateColumns: `repeat(${navItems.length}, minmax(0,1fr))` }}>
           {navItems.map((item) => (
             <Link
               key={item.to}
               to={item.to}
-              className="flex flex-col items-center gap-1 py-3 text-[11px] text-muted-foreground"
-              activeProps={{ className: "flex flex-col items-center gap-1 py-3 text-[11px] text-primary font-medium" }}
+              className="flex flex-col items-center gap-1 py-3 text-[10px] text-muted-foreground"
+              activeProps={{ className: "flex flex-col items-center gap-1 py-3 text-[10px] text-primary font-semibold" }}
             >
               <item.icon className="w-5 h-5" />
               {item.label}
