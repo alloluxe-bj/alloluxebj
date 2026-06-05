@@ -91,3 +91,28 @@ export const createExpense = createServerFn({ method: "POST" })
     });
     return { id: row!.id };
   });
+
+export const updateExpense = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({
+      id: z.string().uuid(),
+      title: z.string().trim().min(1).max(120),
+      amount: z.number().nonnegative(),
+      date: z.string().optional(),
+      note: z.string().max(500).optional().nullable(),
+    }).parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
+    if (!(roles ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
+    const patch: any = { title: data.title, amount: data.amount, note: data.note ?? null };
+    if (data.date) patch.date = data.date;
+    const { error } = await supabase.from("expenses").update(patch).eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await supabase.from("history").insert({
+      entity_type: "expense", entity_id: data.id, action: "edited", details: patch, user_id: userId,
+    });
+    return { ok: true };
+  });
