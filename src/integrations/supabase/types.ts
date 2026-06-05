@@ -176,6 +176,8 @@ export type Database = {
           color: string
           created_at: string
           created_by: string
+          created_by_name: string | null
+          created_by_role: string | null
           deleted_at: string | null
           delivered_at: string | null
           delivered_by: string | null
@@ -184,8 +186,10 @@ export type Database = {
           is_unassigned: boolean
           items: Json | null
           scheduled_delivery_date: string | null
+          second_item: Json | null
           status: Database["public"]["Enums"]["sale_status"]
           supplier_price: number
+          walk_in: boolean
           week_number: number
         }
         Insert: {
@@ -199,6 +203,8 @@ export type Database = {
           color: string
           created_at?: string
           created_by: string
+          created_by_name?: string | null
+          created_by_role?: string | null
           deleted_at?: string | null
           delivered_at?: string | null
           delivered_by?: string | null
@@ -207,8 +213,10 @@ export type Database = {
           is_unassigned?: boolean
           items?: Json | null
           scheduled_delivery_date?: string | null
+          second_item?: Json | null
           status?: Database["public"]["Enums"]["sale_status"]
           supplier_price: number
+          walk_in?: boolean
           week_number: number
         }
         Update: {
@@ -222,6 +230,8 @@ export type Database = {
           color?: string
           created_at?: string
           created_by?: string
+          created_by_name?: string | null
+          created_by_role?: string | null
           deleted_at?: string | null
           delivered_at?: string | null
           delivered_by?: string | null
@@ -230,8 +240,10 @@ export type Database = {
           is_unassigned?: boolean
           items?: Json | null
           scheduled_delivery_date?: string | null
+          second_item?: Json | null
           status?: Database["public"]["Enums"]["sale_status"]
           supplier_price?: number
+          walk_in?: boolean
           week_number?: number
         }
         Relationships: []
@@ -259,6 +271,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      auto_progress_scheduled_sales: { Args: never; Returns: number }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

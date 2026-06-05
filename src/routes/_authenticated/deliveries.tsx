@@ -2,12 +2,15 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
-import { listDeliveries, confirmDelivery, claimDelivery } from "@/lib/sales.functions";
+import {
+  listDeliveries, confirmDelivery, claimDelivery, withdrawDelivery,
+} from "@/lib/sales.functions";
+import { getMe } from "@/lib/auth.functions";
 import { STATUS_META, fmtMoney, getArticleLabel, waLink, type SaleStatus } from "@/lib/config";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Check, MessageCircle, HandHeart } from "lucide-react";
+import { Check, MessageCircle, HandHeart, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/deliveries")({
@@ -18,11 +21,23 @@ function DeliveriesPage() {
   const fn = useServerFn(listDeliveries);
   const confirm = useServerFn(confirmDelivery);
   const claim = useServerFn(claimDelivery);
+  const withdraw = useServerFn(withdrawDelivery);
+  const meFn = useServerFn(getMe);
   const qc = useQueryClient();
-  const { data: items = [] } = useQuery({ queryKey: ["deliveries"], queryFn: () => fn() });
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => meFn() });
+  const { data: items = [] } = useQuery({
+    queryKey: ["deliveries"], queryFn: () => fn(), staleTime: 30_000,
+  });
   const [tab, setTab] = useState<"en_cours" | "livre">("en_cours");
 
-  const filtered = useMemo(() => items.filter((s: any) => s.status === tab), [items, tab]);
+  const isDelivery = !!me?.isDelivery;
+  const myId = me?.userId;
+
+  const filtered = useMemo(() => items.filter((s: any) => {
+    if (s.status !== tab) return false;
+    if (isDelivery && tab === "livre") return s.assigned_to === myId; // history scope
+    return true;
+  }), [items, tab, isDelivery, myId]);
 
   const m = useMutation({
     mutationFn: (id: string) => confirm({ data: { id } }),
@@ -32,6 +47,11 @@ function DeliveriesPage() {
   const c = useMutation({
     mutationFn: (id: string) => claim({ data: { id } }),
     onSuccess: () => { qc.invalidateQueries(); toast.success("Livraison prise en charge"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const w = useMutation({
+    mutationFn: (id: string) => withdraw({ data: { id } }),
+    onSuccess: () => { qc.invalidateQueries(); toast.success("Livraison remise dans le pool"); },
     onError: (e: any) => toast.error(e.message),
   });
 
@@ -52,6 +72,7 @@ function DeliveriesPage() {
       <div className="space-y-3">
         {filtered.map((s: any) => {
           const meta = STATUS_META[s.status as SaleStatus];
+          const isMine = s.assigned_to === myId;
           return (
             <Card key={s.id} className="p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between gap-3">
@@ -65,9 +86,17 @@ function DeliveriesPage() {
                         À prendre
                       </span>
                     )}
+                    {isMine && !s.is_unassigned && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/15 text-primary">Assigné à moi</span>
+                    )}
                   </div>
                   <div className="mt-2 font-semibold">{getArticleLabel(s.article)} · {s.dimension}</div>
                   <div className="text-sm text-muted-foreground">Couleur: {s.color}</div>
+                  {s.second_item && (
+                    <div className="text-xs mt-1 pl-2 border-l-2 border-primary/40">
+                      + {getArticleLabel(s.second_item.article)} · {s.second_item.dimension}
+                    </div>
+                  )}
                   <div className="text-sm">
                     <a href={waLink(s.client_phone)} target="_blank" rel="noreferrer"
                       className="text-primary font-medium inline-flex items-center gap-1">
@@ -84,7 +113,19 @@ function DeliveriesPage() {
                   <HandHeart className="w-4 h-4 mr-1" /> Je gère cette livraison
                 </Button>
               )}
-              {s.status === "en_cours" && !s.is_unassigned && (
+              {s.status === "en_cours" && !s.is_unassigned && isMine && (
+                <div className="flex gap-2 mt-3">
+                  <Button className="flex-1 bg-status-delivered hover:bg-status-delivered/90 rounded-xl"
+                    onClick={() => m.mutate(s.id)} disabled={m.isPending}>
+                    <Check className="w-4 h-4 mr-1" /> Confirmer
+                  </Button>
+                  <Button variant="outline" className="rounded-xl"
+                    onClick={() => w.mutate(s.id)} disabled={w.isPending}>
+                    <Undo2 className="w-4 h-4 mr-1" /> Je passe
+                  </Button>
+                </div>
+              )}
+              {s.status === "en_cours" && !s.is_unassigned && !isMine && !isDelivery && (
                 <Button className="mt-3 w-full bg-status-delivered hover:bg-status-delivered/90 rounded-xl"
                   onClick={() => m.mutate(s.id)} disabled={m.isPending}>
                   <Check className="w-4 h-4 mr-1" /> Confirmer la livraison

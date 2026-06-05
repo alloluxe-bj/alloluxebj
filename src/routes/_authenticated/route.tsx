@@ -53,23 +53,31 @@ function AuthLayout() {
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "sales" }, (payload) => {
         const row: any = payload.new;
         if (!row) return;
-        // Livreur sees new deliveries (assigned to me OR unassigned fallback)
-        if (me.isDelivery && row.status === "en_cours"
-          && (row.assigned_to === me.userId || row.is_unassigned)) {
-          notify({ title: "🚚 Nouvelle livraison disponible", body: "Veuillez vérifier l'application." });
-          qc.invalidateQueries({ queryKey: ["deliveries"] });
+        if (me.isDelivery && row.status === "en_cours") {
+          if (row.assigned_to === me.userId) {
+            notify({ kind: "assigned", title: "🚚 Livraison assignée", body: "Une livraison vous est assignée." });
+            qc.invalidateQueries({ queryKey: ["deliveries"] });
+          } else if (row.is_unassigned) {
+            notify({ kind: "available", title: "📦 Livraison disponible", body: "Premier livreur, premier servi." });
+            qc.invalidateQueries({ queryKey: ["deliveries"] });
+          }
         }
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "sales" }, (payload) => {
         const row: any = payload.new;
+        const old: any = payload.old;
         if (!row) return;
-        // Admin gets notified when a delivery is confirmed.
-        if (me.isAdmin && row.status === "livre") {
-          notify({ title: "✅ Livraison effectuée", body: "Une livraison vient d'être confirmée." });
+        if (me.isAdmin && row.status === "livre" && old?.status !== "livre") {
+          notify({ kind: "completed", title: "✅ Livraison effectuée", body: "Une livraison vient d'être confirmée." });
           qc.invalidateQueries();
         }
-        // Livreur invalidates when an unassigned sale is claimed.
-        if (me.isDelivery) qc.invalidateQueries({ queryKey: ["deliveries"] });
+        if (me.isDelivery) {
+          // Newly assigned to me?
+          if (row.assigned_to === me.userId && old?.assigned_to !== me.userId) {
+            notify({ kind: "assigned", title: "🚚 Livraison assignée", body: "Une livraison vous est assignée." });
+          }
+          qc.invalidateQueries({ queryKey: ["deliveries"] });
+        }
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
