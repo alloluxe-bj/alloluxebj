@@ -1,5 +1,5 @@
 // Business configuration: articles, dimensions, supplier prices, colors,
-// smart pack detection (Complet) and assistant gain calculation.
+// pack/luxe handling, assistant gain, role-based sanitization.
 
 export type ArticleConfig = {
   label: string;
@@ -14,12 +14,26 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: "1m60", supplierPrice: 20000 },
     ],
   },
+  pose_tv_luxueux: {
+    label: "Pose TV Modèle luxueux",
+    dimensions: [
+      { label: "1m20", supplierPrice: 17500 },
+      { label: "1m60", supplierPrice: 22500 },
+    ],
+  },
   gueridon: {
     label: "Guéridon",
     dimensions: [
       { label: "70/55", supplierPrice: 15000 },
       { label: "90/60", supplierPrice: 20000 },
       { label: "Rond", supplierPrice: 6000 },
+    ],
+  },
+  gueridon_luxueux: {
+    label: "Guéridon Modèle luxueux",
+    dimensions: [
+      { label: "70/55", supplierPrice: 17500 },
+      { label: "90/60", supplierPrice: 22500 },
     ],
   },
   porte_verre: {
@@ -36,16 +50,12 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: "3 battants", supplierPrice: 85000 },
     ],
   },
-  luxueux: {
-    label: "Modèle luxueux (Pose TV 1m60 + Guéridon 90/60)",
-    dimensions: [{ label: "Combo", supplierPrice: 22500 }],
-  },
   complet: {
     label: "Complet (pack)",
     dimensions: [
-      { label: "Pack 66k", supplierPrice: 50000 },
-      { label: "Pack 73k", supplierPrice: 55000 },
-      { label: "Pack 90k", supplierPrice: 65000 },
+      { label: "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20", supplierPrice: 50000 },
+      { label: "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20", supplierPrice: 55000 },
+      { label: "Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m60", supplierPrice: 65000 },
     ],
   },
   autre: {
@@ -54,14 +64,14 @@ export const ARTICLES: Record<string, ArticleConfig> = {
   },
 };
 
-// New color palette per spec
 export const COLORS = [
   "Suze",
   "Blanc",
-  "Jaune",
   "Militaire",
   "Blanc sale",
-  "Noir traits blancs",
+  "Jaune pure",
+  "Jaune claire",
+  "Noire traits blancs",
 ] as const;
 
 export function getSupplierPrice(articleKey: string, dimension: string): number {
@@ -75,23 +85,17 @@ export function getArticleLabel(key: string): string {
   return ARTICLES[key]?.label ?? key;
 }
 
-// Smart pack detection for "Complet" — round to nearest defined pack.
-// Ranges: 64–66 → 66k, 69–73 → 73k, 80–90 → 90k.
-export function detectCompletPack(amount: number): { dimension: string; supplierPrice: number; amount: number } {
-  if (amount >= 80000) return { dimension: "Pack 90k", supplierPrice: 65000, amount: 90000 };
-  if (amount >= 69000) return { dimension: "Pack 73k", supplierPrice: 55000, amount: 73000 };
-  return { dimension: "Pack 66k", supplierPrice: 50000, amount: 66000 };
-}
-
 // Assistant gain calculation per item (article + dimension + amount).
 export function computeAssistantGain(article: string, dimension: string, amount: number): number {
   switch (article) {
     case "pose_tv":
+    case "pose_tv_luxueux":
       if (amount >= 30000) return 3000;
       if (amount >= 28000) return 2500;
       if (amount >= 19000) return 1500;
       return 0;
     case "gueridon":
+    case "gueridon_luxueux":
       if (dimension === "Rond") {
         if (amount >= 12000) return 2000;
         if (amount >= 10000) return 1500;
@@ -117,14 +121,10 @@ export function computeAssistantGain(article: string, dimension: string, amount:
         return 0;
       }
       return 0;
-    case "luxueux":
-      return computeAssistantGain("pose_tv", "1m60", 25000)
-        + computeAssistantGain("gueridon", "90/60", 25000);
     case "complet":
-      // Default: 66k pack = sum of Pose TV 25k + Guéridon 25k + Porte verre 27k = 1500+2000+2500 = 6000
-      // Use simple rule: 66k → 5000, 73k → 6000, 90k → 7500
-      if (dimension === "Pack 90k") return 7500;
-      if (dimension === "Pack 73k") return 6000;
+      // Pack tiers: 50k→5000, 55k→6000, 65k→7500
+      if (dimension.includes("90/60 + Porte verre 1m60")) return 7500;
+      if (dimension.includes("90/60 + Porte verre 1m20")) return 6000;
       return 5000;
     default:
       return 0;
@@ -158,3 +158,6 @@ export function waLink(phone: string, text?: string): string {
   const t = text ? `?text=${encodeURIComponent(text)}` : "";
   return `https://wa.me/${digits}${t}`;
 }
+
+export const RECEIPT_WHATSAPP_MESSAGE =
+  "Voici votre facture d'achat chez AllôLuxe. Merci pour votre confiance et à très bientôt.";
