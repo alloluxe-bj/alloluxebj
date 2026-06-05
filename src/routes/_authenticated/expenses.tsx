@@ -84,7 +84,7 @@ function ExpenseDialog({ initial, onClose }: { initial?: any; onClose?: () => vo
   const qc = useQueryClient();
   const create = useServerFn(createExpense);
   const update = useServerFn(updateExpense);
-  const m = useMutation({
+  const m = useMutation<any>({
     mutationFn: () => isEdit
       ? update({ data: { id: initial.id, title, amount: Number(amount), date, note } })
       : create({ data: { title, amount: Number(amount), date, note } }),
