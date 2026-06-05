@@ -2,9 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
-  ARTICLES, COLORS, getSupplierPrice, isoWeekNumber,
-  detectCompletPack, computeAssistantGain,
+  ARTICLES, COLORS, getSupplierPrice, isoWeekNumber, computeAssistantGain,
 } from "./config";
+
+type Role = "admin" | "assistant" | "delivery";
 
 async function getRoles(supabase: any, userId: string): Promise<string[]> {
   const { data } = await supabase.from("user_roles").select("role").eq("user_id", userId);
@@ -16,11 +17,79 @@ async function isAdmin(supabase: any, userId: string) {
 async function isAssistant(supabase: any, userId: string) {
   return (await getRoles(supabase, userId)).includes("assistant");
 }
+async function resolveRole(supabase: any, userId: string): Promise<Role | null> {
+  const r = await getRoles(supabase, userId);
+  if (r.includes("admin")) return "admin";
+  if (r.includes("assistant")) return "assistant";
+  if (r.includes("delivery")) return "delivery";
+  return null;
+}
 
 async function logHistory(supabase: any, userId: string, entry: {
   entity_type: string; entity_id?: string; action: string; details?: any;
 }) {
   await supabase.from("history").insert({ ...entry, user_id: userId });
+}
+
+// Strip sensitive financial fields from sales rows for non-admin roles.
+function sanitizeSaleForRole(row: any, role: Role | null): any {
+  if (!row || role === "admin") return row;
+  const { supplier_price, assistant_gain, ...rest } = row;
+  const out: any = { ...rest };
+  if (rest.second_item && typeof rest.second_item === "object") {
+    const { supplier_price: _sp, assistant_gain: _ag, ...si } = rest.second_item;
+    out.second_item = si;
+  }
+  // Keep keys present but null for type safety on the client
+  out.supplier_price = null;
+  out.assistant_gain = null;
+  return out;
+}
+
+const itemSchema = z.object({
+  article: z.string().min(1),
+  dimension: z.string().min(1).optional().default(""),
+  color: z.string().min(1),
+  amount: z.number().nonnegative(),
+  custom_name: z.string().optional().nullable(),
+  custom_supplier_price: z.number().optional().nullable(),
+});
+
+const saleInput = itemSchema.extend({
+  client_phone: z.string().trim().min(4).max(40),
+  scheduled_delivery_date: z.string().optional().nullable(),
+  assigned_to: z.string().uuid().optional().nullable(),
+  walk_in: z.boolean().optional().default(false),
+  second_item: itemSchema.optional().nullable(),
+});
+
+// Compute price + gain for a single item (admin/server side).
+function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
+  const { article } = input;
+  let dimension = input.dimension || "";
+  let supplier_price = 0;
+  let custom_name: string | null = null;
+  if (article === "autre") {
+    const name = (input.custom_name || "").trim();
+    if (!name) throw new Error("Article personnalisé requis.");
+    custom_name = name;
+    dimension = dimension || name;
+    supplier_price = Number(input.custom_supplier_price ?? 0);
+  } else if (article in ARTICLES) {
+    supplier_price = getSupplierPrice(article, dimension);
+    if (!supplier_price && article !== "complet") {
+      throw new Error("Dimension invalide pour cet article.");
+    }
+    if (article === "complet" && !supplier_price) throw new Error("Pack invalide.");
+  } else {
+    throw new Error("Article invalide.");
+  }
+  if (!COLORS.includes(input.color as any)) throw new Error("Couleur invalide.");
+  const assistant_gain = assistant ? computeAssistantGain(article, dimension, input.amount) : 0;
+  return {
+    article, dimension, color: input.color, amount: input.amount,
+    supplier_price, assistant_gain, custom_name,
+  };
 }
 
 export const activateScheduled = createServerFn({ method: "POST" })
@@ -35,7 +104,6 @@ export const activateScheduled = createServerFn({ method: "POST" })
       .is("deleted_at", null)
       .lte("scheduled_delivery_date", today);
     if (!due?.length) return { activated: 0 };
-
     const ids = due.map((s: any) => s.id);
     await supabase.from("sales").update({ status: "en_cours" }).in("id", ids);
     for (const s of due) {
@@ -47,20 +115,6 @@ export const activateScheduled = createServerFn({ method: "POST" })
     return { activated: ids.length };
   });
 
-const saleInput = z.object({
-  article: z.string().min(1),
-  dimension: z.string().min(1).optional().default(""),
-  color: z.string().min(1),
-  amount: z.number().nonnegative(),
-  client_phone: z.string().trim().min(4).max(40),
-  scheduled_delivery_date: z.string().optional().nullable(),
-  // For "autre": custom article fields
-  custom_name: z.string().optional().nullable(),
-  custom_supplier_price: z.number().optional().nullable(),
-  // Smart assignment
-  assigned_to: z.string().uuid().optional().nullable(),
-});
-
 export const createSale = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => saleInput.parse(input))
@@ -70,54 +124,47 @@ export const createSale = createServerFn({ method: "POST" })
     const assistant = await isAssistant(supabase, userId);
     if (!admin && !assistant) throw new Error("Vous n'êtes pas autorisé à créer des ventes.");
 
-    let article = data.article;
-    let dimension = data.dimension || "";
-    let amount = data.amount;
-    let supplier_price = 0;
-    let items: any = null;
+    const main = resolveItem(data, assistant);
+    const second = data.second_item ? resolveItem(data.second_item, assistant) : null;
 
-    if (article === "complet") {
-      const pack = detectCompletPack(amount);
-      dimension = pack.dimension;
-      supplier_price = pack.supplierPrice;
-      amount = pack.amount;
-      items = { pack: dimension };
-    } else if (article === "autre") {
-      // Use the supplied custom article (already persisted in custom_articles)
-      const name = (data.custom_name || "").trim();
-      if (!name) throw new Error("Article personnalisé requis.");
-      dimension = dimension || name;
-      supplier_price = Number(data.custom_supplier_price ?? 0);
-    } else if (article in ARTICLES) {
-      supplier_price = getSupplierPrice(article, dimension);
-      if (!supplier_price) throw new Error("Dimension invalide pour cet article.");
-    } else {
-      throw new Error("Article invalide.");
-    }
-
-    if (!COLORS.includes(data.color as any)) throw new Error("Couleur invalide.");
+    const total_amount = main.amount + (second?.amount ?? 0);
+    const total_supplier = main.supplier_price + (second?.supplier_price ?? 0);
+    const total_gain = main.assistant_gain + (second?.assistant_gain ?? 0);
 
     const today = new Date().toISOString().slice(0, 10);
-    const scheduled = data.scheduled_delivery_date && data.scheduled_delivery_date.length > 0
+    const walk_in = !!data.walk_in;
+    const scheduled = !walk_in && data.scheduled_delivery_date
       ? data.scheduled_delivery_date : null;
-    const status = scheduled && scheduled > today ? "programmee" : "en_cours";
+    const status = walk_in
+      ? "livre"
+      : scheduled && scheduled > today ? "programmee" : "en_cours";
     const week_number = isoWeekNumber(new Date());
 
-    const assistant_gain = assistant ? computeAssistantGain(article, dimension, amount) : 0;
+    const assigned_to: string | null = walk_in ? null : (data.assigned_to ?? null);
+    const is_unassigned = !walk_in && !assigned_to;
 
-    // Smart assignment: if admin/assistant chose a livreur OR fallback to all (is_unassigned)
-    let assigned_to: string | null = data.assigned_to ?? null;
-    let is_unassigned = false;
-    if (!assigned_to) is_unassigned = true; // fallback to "Je gère"
+    const { data: profile } = await supabase.from("profiles").select("full_name,email").eq("id", userId).maybeSingle();
+    const created_by_role = admin ? "admin" : "assistant";
+    const created_by_name = admin ? "Admin" : (profile?.full_name || profile?.email || "Assistant");
 
     const insert: any = {
-      article, dimension, color: data.color, amount, supplier_price,
+      article: main.article, dimension: main.dimension, color: main.color,
+      amount: total_amount, supplier_price: total_supplier,
       client_phone: data.client_phone, scheduled_delivery_date: scheduled,
       status, week_number, created_by: userId,
-      items,
+      items: main.custom_name ? { custom_name: main.custom_name } : null,
+      second_item: second ? {
+        article: second.article, dimension: second.dimension, color: second.color,
+        amount: second.amount, supplier_price: second.supplier_price,
+        assistant_gain: second.assistant_gain, custom_name: second.custom_name,
+      } : null,
       assigned_to, is_unassigned,
       assistant_id: assistant ? userId : null,
-      assistant_gain,
+      assistant_gain: total_gain,
+      walk_in,
+      delivered_at: walk_in ? new Date().toISOString() : null,
+      delivered_by: walk_in ? userId : null,
+      created_by_role, created_by_name,
     };
 
     const { data: row, error } = await supabase.from("sales").insert(insert).select("id").single();
@@ -125,23 +172,88 @@ export const createSale = createServerFn({ method: "POST" })
 
     await logHistory(supabase, userId, {
       entity_type: "sale", entity_id: row!.id, action: "created",
-      details: { article, dimension, status, assistant_gain, assigned_to, is_unassigned },
+      details: { article: main.article, status, walk_in, assigned_to, is_unassigned },
     });
     return { id: row!.id };
   });
 
+const updateInput = z.object({
+  id: z.string().uuid(),
+}).merge(saleInput.partial());
+
+export const updateSale = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => updateInput.parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    const patch: any = {};
+    if (data.article !== undefined && data.color !== undefined && data.amount !== undefined) {
+      const main = resolveItem({
+        article: data.article, dimension: data.dimension ?? "", color: data.color,
+        amount: data.amount, custom_name: data.custom_name ?? null,
+        custom_supplier_price: data.custom_supplier_price ?? null,
+      }, false);
+      patch.article = main.article;
+      patch.dimension = main.dimension;
+      patch.color = main.color;
+      patch.amount = main.amount;
+      patch.supplier_price = main.supplier_price;
+    }
+    if (data.second_item !== undefined) {
+      if (data.second_item) {
+        const s = resolveItem(data.second_item, false);
+        patch.second_item = {
+          article: s.article, dimension: s.dimension, color: s.color,
+          amount: s.amount, supplier_price: s.supplier_price,
+          assistant_gain: 0, custom_name: s.custom_name,
+        };
+        patch.amount = (patch.amount ?? data.amount ?? 0) + s.amount;
+        patch.supplier_price = (patch.supplier_price ?? 0) + s.supplier_price;
+      } else {
+        patch.second_item = null;
+      }
+    }
+    if (data.client_phone !== undefined) patch.client_phone = data.client_phone;
+    if (data.scheduled_delivery_date !== undefined) patch.scheduled_delivery_date = data.scheduled_delivery_date || null;
+    if (data.assigned_to !== undefined) {
+      patch.assigned_to = data.assigned_to || null;
+      patch.is_unassigned = !data.assigned_to;
+    }
+    if (data.walk_in !== undefined) patch.walk_in = data.walk_in;
+    const { error } = await supabase.from("sales").update(patch).eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await logHistory(supabase, userId, {
+      entity_type: "sale", entity_id: data.id, action: "edited", details: patch,
+    });
+    return { ok: true };
+  });
+
 export const listSales = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((input) => z.object({
+    q: z.string().trim().max(60).optional(),
+  }).partial().parse(input ?? {}))
+  .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
-    const admin = await isAdmin(supabase, userId);
-    const assistant = await isAssistant(supabase, userId);
-    if (!admin && !assistant) throw new Error("Non autorisé");
-    const base = supabase.from("sales").select("*").is("deleted_at", null);
-    const filtered = !admin && assistant ? base.eq("assistant_id", userId) : base;
-    const { data, error } = await filtered.order("created_at", { ascending: false }).limit(500);
+    const role = await resolveRole(supabase, userId);
+    if (role !== "admin" && role !== "assistant") throw new Error("Non autorisé");
+    // Lazy auto-progress so users see fresh data without waiting for cron.
+    const today = new Date().toISOString().slice(0, 10);
+    try {
+      if (role === "admin") {
+        await supabase.from("sales")
+          .update({ status: "en_cours" })
+          .eq("status", "programmee").is("deleted_at", null)
+          .lte("scheduled_delivery_date", today);
+      }
+    } catch { /* noop */ }
+    let q = supabase.from("sales").select("*").is("deleted_at", null);
+    if (role === "assistant") q = q.eq("assistant_id", userId);
+    if (data?.q) q = q.ilike("client_phone", `%${data.q}%`);
+    const { data: rows, error } = await q.order("created_at", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
-    return data ?? [];
+    return (rows ?? []).map((r: any) => sanitizeSaleForRole(r, role));
   });
 
 export const cancelSale = createServerFn({ method: "POST" })
@@ -172,16 +284,19 @@ export const cancelSale = createServerFn({ method: "POST" })
 export const listDeliveries = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { supabase } = context;
-    const { data, error } = await supabase
-      .from("sales")
-      .select("id,article,dimension,color,amount,client_phone,status,delivered_at,created_at,assigned_to,is_unassigned")
+    const { supabase, userId } = context;
+    const role = await resolveRole(supabase, userId);
+    let q = supabase.from("sales")
+      .select("id,article,dimension,color,amount,client_phone,status,delivered_at,created_at,assigned_to,is_unassigned,walk_in,second_item,created_by_role,created_by_name")
       .in("status", ["en_cours", "livre"])
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false })
-      .limit(500);
+      .is("deleted_at", null);
+    // Livreur: only own assignments OR unassigned (claimable). History tab uses status=livre AND assigned_to=me.
+    if (role === "delivery") {
+      q = q.or(`assigned_to.eq.${userId},is_unassigned.eq.true`);
+    }
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
-    return data ?? [];
+    return (data ?? []).map((r: any) => sanitizeSaleForRole(r, role));
   });
 
 export const confirmDelivery = createServerFn({ method: "POST" })
@@ -200,13 +315,12 @@ export const confirmDelivery = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// Livreur claims a fallback (unassigned) sale.
+// Livreur claims an unassigned sale (race-safe).
 export const claimDelivery = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
-    // Conditional update: only succeed if still unassigned (avoids race).
     const { data: row, error } = await supabase
       .from("sales")
       .update({ assigned_to: userId, is_unassigned: false })
@@ -221,8 +335,27 @@ export const claimDelivery = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// List livreurs available for assignment (approved, not deleted, no current
-// "en_cours" sale assigned to them).
+// Livreur withdraws ("Je passe") — sale returns to unassigned pool.
+export const withdrawDelivery = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const { data: row, error } = await supabase
+      .from("sales")
+      .update({ assigned_to: null, is_unassigned: true })
+      .eq("id", data.id)
+      .eq("assigned_to", userId)
+      .neq("status", "livre")
+      .select("id").maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) throw new Error("Action impossible.");
+    await logHistory(supabase, userId, {
+      entity_type: "sale", entity_id: data.id, action: "withdrawn",
+    });
+    return { ok: true };
+  });
+
 export const listAvailableLivreurs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -297,6 +430,30 @@ export const permanentDeleteSale = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// Generate a small receipt payload (HTML string) for the client to print/save.
+export const generateReceipt = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const role = await resolveRole(supabase, userId);
+    if (role !== "admin" && role !== "assistant") throw new Error("Non autorisé");
+    const { data: s, error } = await supabase.from("sales").select("*").eq("id", data.id).maybeSingle();
+    if (error || !s) throw new Error("Vente introuvable");
+    const sanitized = sanitizeSaleForRole(s, role);
+    return {
+      id: s.id,
+      created_at: s.created_at,
+      client_phone: s.client_phone,
+      article: sanitized.article,
+      dimension: sanitized.dimension,
+      color: sanitized.color,
+      amount: Number(s.amount),
+      second_item: sanitized.second_item,
+      walk_in: !!s.walk_in,
+    };
+  });
+
 // Assistant personal dashboard data.
 export const getAssistantDashboard = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -316,7 +473,6 @@ export const getAssistantDashboard = createServerFn({ method: "GET" })
     const annule = s.filter((x: any) => x.status === "annule").length;
     const gains = livre.reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
 
-    // Weekly total: sum of gains over last 7 days - 8000
     const weekSince = new Date(Date.now() - 7 * 86400000).toISOString();
     const { data: weekSales } = await supabase
       .from("sales").select("status,assistant_gain")
