@@ -16,27 +16,33 @@ export type Database = {
     Tables: {
       custom_articles: {
         Row: {
+          category: string | null
           created_at: string
-          created_by: string
+          created_by: string | null
           dimension: string
           id: string
           name: string
+          quantity: number | null
           supplier_price: number
         }
         Insert: {
+          category?: string | null
           created_at?: string
-          created_by: string
+          created_by?: string | null
           dimension: string
           id?: string
           name: string
+          quantity?: number | null
           supplier_price: number
         }
         Update: {
+          category?: string | null
           created_at?: string
-          created_by?: string
+          created_by?: string | null
           dimension?: string
           id?: string
           name?: string
+          quantity?: number | null
           supplier_price?: number
         }
         Relationships: []
@@ -45,7 +51,7 @@ export type Database = {
         Row: {
           amount: number
           created_at: string
-          created_by: string
+          created_by: string | null
           date: string
           deleted_at: string | null
           id: string
@@ -55,7 +61,7 @@ export type Database = {
         Insert: {
           amount: number
           created_at?: string
-          created_by: string
+          created_by?: string | null
           date?: string
           deleted_at?: string | null
           id?: string
@@ -65,12 +71,51 @@ export type Database = {
         Update: {
           amount?: number
           created_at?: string
-          created_by?: string
+          created_by?: string | null
           date?: string
           deleted_at?: string | null
           id?: string
           note?: string | null
           title?: string
+        }
+        Relationships: []
+      }
+      forecasts: {
+        Row: {
+          amount: number
+          confirmed_at: string | null
+          created_at: string
+          created_by: string | null
+          date: string
+          deleted_at: string | null
+          id: string
+          label: string
+          status: string
+          type: string
+        }
+        Insert: {
+          amount: number
+          confirmed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          deleted_at?: string | null
+          id?: string
+          label: string
+          status?: string
+          type: string
+        }
+        Update: {
+          amount?: number
+          confirmed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          deleted_at?: string | null
+          id?: string
+          label?: string
+          status?: string
+          type?: string
         }
         Relationships: []
       }
@@ -108,7 +153,7 @@ export type Database = {
         Row: {
           amount: number
           created_at: string
-          created_by: string
+          created_by: string | null
           date: string
           deleted_at: string | null
           id: string
@@ -118,7 +163,7 @@ export type Database = {
         Insert: {
           amount: number
           created_at?: string
-          created_by: string
+          created_by?: string | null
           date?: string
           deleted_at?: string | null
           id?: string
@@ -128,7 +173,7 @@ export type Database = {
         Update: {
           amount?: number
           created_at?: string
-          created_by?: string
+          created_by?: string | null
           date?: string
           deleted_at?: string | null
           id?: string
@@ -175,7 +220,7 @@ export type Database = {
           client_phone: string
           color: string
           created_at: string
-          created_by: string
+          created_by: string | null
           created_by_name: string | null
           created_by_role: string | null
           deleted_at: string | null
@@ -189,6 +234,8 @@ export type Database = {
           second_item: Json | null
           status: Database["public"]["Enums"]["sale_status"]
           supplier_price: number
+          third_item: Json | null
+          tv_model: string | null
           walk_in: boolean
           week_number: number
         }
@@ -202,7 +249,7 @@ export type Database = {
           client_phone: string
           color: string
           created_at?: string
-          created_by: string
+          created_by?: string | null
           created_by_name?: string | null
           created_by_role?: string | null
           deleted_at?: string | null
@@ -216,6 +263,8 @@ export type Database = {
           second_item?: Json | null
           status?: Database["public"]["Enums"]["sale_status"]
           supplier_price: number
+          third_item?: Json | null
+          tv_model?: string | null
           walk_in?: boolean
           week_number: number
         }
@@ -229,7 +278,7 @@ export type Database = {
           client_phone?: string
           color?: string
           created_at?: string
-          created_by?: string
+          created_by?: string | null
           created_by_name?: string | null
           created_by_role?: string | null
           deleted_at?: string | null
@@ -243,6 +292,8 @@ export type Database = {
           second_item?: Json | null
           status?: Database["public"]["Enums"]["sale_status"]
           supplier_price?: number
+          third_item?: Json | null
+          tv_model?: string | null
           walk_in?: boolean
           week_number?: number
         }

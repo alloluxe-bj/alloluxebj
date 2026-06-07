@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Forecasts } from "./expenses";
 import { fmtMoney } from "@/lib/config";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -18,29 +20,41 @@ export const Route = createFileRoute("/_authenticated/other-income")({
 });
 
 function OtherIncomePage() {
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-2xl font-bold">Autres entrées</h2>
+        <p className="text-sm text-muted-foreground">Entrées réelles et prévisions</p>
+      </div>
+      <Tabs defaultValue="real">
+        <TabsList className="grid w-full grid-cols-2">
+          <TabsTrigger value="real">Entrées</TabsTrigger>
+          <TabsTrigger value="forecast">Prévisions</TabsTrigger>
+        </TabsList>
+        <TabsContent value="real" className="mt-4"><RealIncomes /></TabsContent>
+        <TabsContent value="forecast" className="mt-4"><Forecasts type="income" /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function RealIncomes() {
   const fn = useServerFn(listOtherIncome);
   const deleteFn = useServerFn(softDeleteOtherIncome);
   const qc = useQueryClient();
-  const { data: items = [] } = useQuery({ queryKey: ["other-income"], queryFn: () => fn() });
+  const { data: items = [] } = useQuery({ queryKey: ["other-income"], queryFn: () => fn(), staleTime: 30_000 });
   const total = items.reduce((a: number, e: any) => a + Number(e.amount), 0);
   const del = useMutation({
     mutationFn: (id: string) => deleteFn({ data: { id } }),
     onSuccess: () => { qc.invalidateQueries(); toast.success("Entrée déplacée vers la corbeille"); },
     onError: (e: any) => toast.error(e.message),
   });
-
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">Autres entrées</h2>
-          <p className="text-sm text-muted-foreground">
-            Total: <span className="text-profit font-medium">{fmtMoney(total)}</span>
-          </p>
-        </div>
+        <p className="text-sm text-muted-foreground">Total: <span className="text-profit font-medium">{fmtMoney(total)}</span></p>
         <NewIncomeDialog />
       </div>
-
       <div className="space-y-3">
         {items.map((e: any) => (
           <Card key={e.id} className="p-4 rounded-2xl shadow-sm flex justify-between items-start gap-3">

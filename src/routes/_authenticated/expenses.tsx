@@ -3,14 +3,18 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { listExpenses, createExpense, updateExpense, softDeleteExpense } from "@/lib/expenses.functions";
+import {
+  listForecasts, createForecast, updateForecast, confirmForecast, deleteForecast,
+} from "@/lib/forecasts.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { fmtMoney } from "@/lib/config";
-import { Plus, Trash2, Pencil } from "lucide-react";
+import { Plus, Trash2, Pencil, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
@@ -18,6 +22,25 @@ export const Route = createFileRoute("/_authenticated/expenses")({
 });
 
 function ExpensesPage() {
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-2xl font-bold">Dépenses</h2>
+        <p className="text-sm text-muted-foreground">Dépenses réelles et prévisions</p>
+      </div>
+      <Tabs defaultValue="real">
+        <TabsList className="grid w-full grid-cols-2">
+          <TabsTrigger value="real">Dépenses</TabsTrigger>
+          <TabsTrigger value="forecast">Prévisions</TabsTrigger>
+        </TabsList>
+        <TabsContent value="real" className="mt-4"><RealExpenses /></TabsContent>
+        <TabsContent value="forecast" className="mt-4"><Forecasts type="expense" /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function RealExpenses() {
   const fn = useServerFn(listExpenses);
   const deleteFn = useServerFn(softDeleteExpense);
   const qc = useQueryClient();
@@ -33,13 +56,9 @@ function ExpensesPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">Dépenses</h2>
-          <p className="text-sm text-muted-foreground">Total: <span className="text-loss font-medium">{fmtMoney(total)}</span></p>
-        </div>
+        <p className="text-sm text-muted-foreground">Total: <span className="text-loss font-medium">{fmtMoney(total)}</span></p>
         <ExpenseDialog />
       </div>
-
       <div className="space-y-3">
         {items.map((e: any) => (
           <Card key={e.id} className="p-4 rounded-2xl shadow-sm flex justify-between items-start gap-3">
@@ -59,16 +78,13 @@ function ExpensesPage() {
                   className="text-destructive hover:bg-destructive/10 h-7 px-2"
                   onClick={() => { if (confirm("Déplacer cette dépense vers la corbeille ?")) del.mutate(e.id); }}
                   disabled={del.isPending}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
+                ><Trash2 className="w-4 h-4" /></Button>
               </div>
             </div>
           </Card>
         ))}
         {items.length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune dépense.</p>}
       </div>
-
       {editing && <ExpenseDialog initial={editing} onClose={() => setEditing(null)} />}
     </div>
   );
@@ -96,12 +112,7 @@ function ExpenseDialog({ initial, onClose }: { initial?: any; onClose?: () => vo
     },
     onError: (e: any) => toast.error(e.message),
   });
-
-  function handleOpenChange(o: boolean) {
-    setOpen(o);
-    if (!o) onClose?.();
-  }
-
+  function handleOpenChange(o: boolean) { setOpen(o); if (!o) onClose?.(); }
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       {!isEdit && (
@@ -110,24 +121,146 @@ function ExpenseDialog({ initial, onClose }: { initial?: any; onClose?: () => vo
       <DialogContent className="max-w-md">
         <DialogHeader><DialogTitle>{isEdit ? "Modifier la dépense" : "Nouvelle dépense"}</DialogTitle></DialogHeader>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
-          <div className="space-y-1.5">
-            <Label>Titre</Label>
-            <Input required value={title} onChange={(e) => setTitle(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Montant (FCFA)</Label>
-            <Input type="number" min="0" required value={amount} onChange={(e) => setAmount(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Date</Label>
-            <Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Note (optionnel)</Label>
-            <Textarea value={note} onChange={(e) => setNote(e.target.value)} />
-          </div>
+          <div className="space-y-1.5"><Label>Titre</Label>
+            <Input required value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label>Montant (FCFA)</Label>
+            <Input type="number" min="0" required value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label>Date</Label>
+            <Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label>Note (optionnel)</Label>
+            <Textarea value={note} onChange={(e) => setNote(e.target.value)} /></div>
           <Button type="submit" className="w-full" disabled={m.isPending}>
             {m.isPending ? "..." : isEdit ? "Enregistrer" : "Ajouter"}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function Forecasts({ type }: { type: "expense" | "income" }) {
+  const listFn = useServerFn(listForecasts);
+  const confirmFn = useServerFn(confirmForecast);
+  const deleteFn = useServerFn(deleteForecast);
+  const qc = useQueryClient();
+  const { data: items = [] } = useQuery({
+    queryKey: ["forecasts", type], queryFn: () => listFn({ data: { type } }), staleTime: 30_000,
+  });
+  const [editing, setEditing] = useState<any | null>(null);
+
+  const confirmMut = useMutation({
+    mutationFn: (id: string) => confirmFn({ data: { id } }),
+    onSuccess: () => { qc.invalidateQueries(); toast.success("Prévision confirmée"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => deleteFn({ data: { id } }),
+    onSuccess: () => { qc.invalidateQueries(); toast.success("Prévision supprimée"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const pending = items.filter((x: any) => x.status === "pending");
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <p className="text-sm text-muted-foreground">{pending.length} en attente</p>
+        <ForecastDialog type={type} />
+      </div>
+      <div className="space-y-3">
+        {items.map((f: any) => (
+          <Card key={f.id} className="p-4 rounded-2xl">
+            <div className="flex justify-between items-start gap-3">
+              <div className="flex-1 min-w-0">
+                <div className="font-semibold">{f.label}</div>
+                <div className="text-xs text-muted-foreground">📅 {f.date}</div>
+                <div className="text-[10px] mt-1">
+                  <span className={`px-2 py-0.5 rounded-full ${
+                    f.status === "confirmed" ? "bg-status-delivered/15 text-status-delivered"
+                    : f.status === "rejected" ? "bg-status-cancelled/15 text-status-cancelled"
+                    : "bg-status-scheduled/15 text-status-scheduled"}`}>
+                    {f.status === "confirmed" ? "✅ Confirmée" : f.status === "rejected" ? "❌ Rejetée" : "⏳ En attente"}
+                  </span>
+                </div>
+              </div>
+              <div className={type === "expense" ? "text-loss font-bold" : "text-profit font-bold"}>
+                {type === "income" ? "+" : ""}{fmtMoney(Number(f.amount))}
+              </div>
+            </div>
+            <div className="flex gap-2 mt-3 flex-wrap">
+              {f.status === "pending" && (
+                <>
+                  <Button size="sm" className="bg-status-delivered hover:bg-status-delivered/90"
+                    onClick={() => confirmMut.mutate(f.id)} disabled={confirmMut.isPending}>
+                    <CheckCircle2 className="w-4 h-4 mr-1" /> Confirmer
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setEditing(f)}>
+                    <Pencil className="w-4 h-4" />
+                  </Button>
+                </>
+              )}
+              <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10"
+                onClick={() => { if (window.confirm("Supprimer cette prévision ?")) del.mutate(f.id); }}>
+                <Trash2 className="w-4 h-4" />
+              </Button>
+            </div>
+          </Card>
+        ))}
+        {items.length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune prévision.</p>}
+      </div>
+      {editing && <ForecastDialog type={type} initial={editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+function ForecastDialog({ type, initial, onClose }: {
+  type: "expense" | "income"; initial?: any; onClose?: () => void;
+}) {
+  const isEdit = !!initial;
+  const [open, setOpen] = useState(isEdit);
+  const [label, setLabel] = useState(initial?.label ?? "");
+  const [amount, setAmount] = useState(initial ? String(initial.amount) : "");
+  const [date, setDate] = useState(initial?.date ?? new Date().toISOString().slice(0, 10));
+  const qc = useQueryClient();
+  const create = useServerFn(createForecast);
+  const update = useServerFn(updateForecast);
+  const m = useMutation<any>({
+    mutationFn: () => isEdit
+      ? update({ data: { id: initial.id, label, amount: Number(amount), date } })
+      : create({ data: { type, label, amount: Number(amount), date } }),
+    onSuccess: () => {
+      qc.invalidateQueries();
+      toast.success(isEdit ? "Prévision modifiée" : "Prévision ajoutée");
+      setOpen(false); onClose?.();
+      if (!isEdit) { setLabel(""); setAmount(""); }
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+  function handleOpenChange(o: boolean) { setOpen(o); if (!o) onClose?.(); }
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      {!isEdit && (
+        <DialogTrigger asChild>
+          <Button variant="outline"><Plus className="w-4 h-4 mr-1" /> Nouvelle prévision</Button>
+        </DialogTrigger>
+      )}
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {isEdit ? "Modifier" : "Nouvelle"} prévision {type === "expense" ? "dépense" : "entrée"}
+          </DialogTitle>
+        </DialogHeader>
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+          <div className="space-y-1.5">
+            <Label>{type === "expense" ? "Quoi de prévu" : "Source"}</Label>
+            <Input required value={label} onChange={(e) => setLabel(e.target.value)} />
+          </div>
+          <div className="space-y-1.5"><Label>Montant (FCFA)</Label>
+            <Input type="number" min="0" required value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label>Date</Label>
+            <Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></div>
+          <Button type="submit" className="w-full" disabled={m.isPending}>
+            {m.isPending ? "..." : isEdit ? "Enregistrer" : "Créer"}
           </Button>
         </form>
       </DialogContent>

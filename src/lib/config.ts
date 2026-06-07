@@ -1,11 +1,13 @@
 // Business configuration: articles, dimensions, supplier prices, colors,
-// pack/luxe handling, assistant gain, role-based sanitization.
+// pack/luxe handling, TV models, assistant gain, role-based sanitization.
 
 export type ArticleConfig = {
   label: string;
   dimensions: { label: string; supplierPrice: number }[];
+  noColor?: boolean;
 };
 
+// Order matters: this is the dropdown order in Sales form.
 export const ARTICLES: Record<string, ArticleConfig> = {
   pose_tv: {
     label: "Pose TV",
@@ -14,11 +16,11 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: "1m60", supplierPrice: 20000 },
     ],
   },
-  pose_tv_luxueux: {
-    label: "Pose TV Modèle luxueux",
+  armoire: {
+    label: "Armoire",
     dimensions: [
-      { label: "1m20", supplierPrice: 17500 },
-      { label: "1m60", supplierPrice: 22500 },
+      { label: "2 battants", supplierPrice: 60000 },
+      { label: "3 battants", supplierPrice: 85000 },
     ],
   },
   gueridon: {
@@ -29,13 +31,6 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: "Rond", supplierPrice: 6000 },
     ],
   },
-  gueridon_luxueux: {
-    label: "Guéridon Modèle luxueux",
-    dimensions: [
-      { label: "70/55", supplierPrice: 17500 },
-      { label: "90/60", supplierPrice: 22500 },
-    ],
-  },
   porte_verre: {
     label: "Porte verre",
     dimensions: [
@@ -43,11 +38,14 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: "1m60", supplierPrice: 25000 },
     ],
   },
-  armoire: {
-    label: "Armoire",
+  television: {
+    label: "Télévision",
+    noColor: true,
+    // supplier price resolved server-side from getTvSupplierPrice(dim, model)
     dimensions: [
-      { label: "2 battants", supplierPrice: 60000 },
-      { label: "3 battants", supplierPrice: 85000 },
+      { label: '32"', supplierPrice: 0 },
+      { label: '45"', supplierPrice: 0 },
+      { label: '50"', supplierPrice: 0 },
     ],
   },
   complet: {
@@ -56,6 +54,20 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20", supplierPrice: 50000 },
       { label: "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20", supplierPrice: 55000 },
       { label: "Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m60", supplierPrice: 65000 },
+    ],
+  },
+  pose_tv_luxueux: {
+    label: "Pose TV Modèle luxueux",
+    dimensions: [
+      { label: "1m20", supplierPrice: 17500 },
+      { label: "1m60", supplierPrice: 22500 },
+    ],
+  },
+  gueridon_luxueux: {
+    label: "Guéridon Modèle luxueux",
+    dimensions: [
+      { label: "70/55", supplierPrice: 17500 },
+      { label: "90/60", supplierPrice: 22500 },
     ],
   },
   autre: {
@@ -74,7 +86,26 @@ export const COLORS = [
   "Noire traits blancs",
 ] as const;
 
-export function getSupplierPrice(articleKey: string, dimension: string): number {
+// TV model options per dimension
+export function getTvModelOptions(dimension: string): string[] {
+  if (dimension === '50"') return ["SMART"];
+  if (dimension === '32"' || dimension === '45"') return ["LED", "SMART"];
+  return [];
+}
+
+// Public TV supplier prices (used both client-side preview and server-side compute).
+// Keep in sync with src/lib/config.server.ts (server side strips this for non-admin).
+export function getTvSupplierPrice(dimension: string, model: string): number {
+  if (dimension === '32"' && model === "LED") return 50000;
+  if (dimension === '32"' && model === "SMART") return 55000;
+  if (dimension === '45"' && model === "LED") return 75000;
+  if (dimension === '45"' && model === "SMART") return 80000;
+  if (dimension === '50"' && model === "SMART") return 90000;
+  return 0;
+}
+
+export function getSupplierPrice(articleKey: string, dimension: string, tvModel?: string | null): number {
+  if (articleKey === "television") return getTvSupplierPrice(dimension, tvModel || "");
   const a = ARTICLES[articleKey];
   if (!a) return 0;
   const d = a.dimensions.find((x) => x.label === dimension);
@@ -85,7 +116,7 @@ export function getArticleLabel(key: string): string {
   return ARTICLES[key]?.label ?? key;
 }
 
-// Assistant gain calculation per item (article + dimension + amount).
+// Assistant gain calculation per item.
 export function computeAssistantGain(article: string, dimension: string, amount: number): number {
   switch (article) {
     case "pose_tv":
@@ -112,20 +143,15 @@ export function computeAssistantGain(article: string, dimension: string, amount:
       if (amount >= 25000) return 2000;
       return 0;
     case "armoire":
-      if (dimension === "2 battants") {
-        if (amount >= 70000 && amount <= 90000) return 5000;
-        return 0;
-      }
-      if (dimension === "3 battants") {
-        if (amount >= 100000 && amount <= 125000) return 10000;
-        return 0;
-      }
+      if (dimension === "2 battants" && amount >= 70000 && amount <= 90000) return 5000;
+      if (dimension === "3 battants" && amount >= 100000 && amount <= 125000) return 10000;
       return 0;
     case "complet":
-      // Pack tiers: 50k→5000, 55k→6000, 65k→7500
       if (dimension.includes("90/60 + Porte verre 1m60")) return 7500;
       if (dimension.includes("90/60 + Porte verre 1m20")) return 6000;
       return 5000;
+    case "television":
+      return 0;
     default:
       return 0;
   }
@@ -152,12 +178,34 @@ export function isoWeekNumber(date: Date): number {
   return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
 }
 
+// Normalize a Beninese phone to international format (229 prefix), digits only.
+export function normalizePhone(phone: string): string {
+  let d = (phone || "").replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.startsWith("229")) return d;
+  if (d.startsWith("0")) d = d.slice(1);
+  if (d.length <= 10) return "229" + d;
+  return d;
+}
+
 // Build a wa.me link from a raw phone number.
 export function waLink(phone: string, text?: string): string {
-  const digits = (phone || "").replace(/\D/g, "");
+  const digits = normalizePhone(phone);
   const t = text ? `?text=${encodeURIComponent(text)}` : "";
   return `https://wa.me/${digits}${t}`;
 }
 
 export const RECEIPT_WHATSAPP_MESSAGE =
   "Voici votre facture d'achat chez AllôLuxe. Merci pour votre confiance et à très bientôt.";
+
+export const SHOP_PHONE = "+229 59 49 64 76";
+export const SHOP_NAME = "AllôLuxe";
+export const SHOP_ADDRESS = "Abomey-Calavi · Carrefour Gbègnigan";
+
+export const CUSTOM_CATEGORIES = [
+  { value: "moquette", label: "Moquette", needsDimension: true },
+  { value: "rideaux", label: "Rideaux", needsDimension: true },
+  { value: "woofer", label: "Woofer", needsDimension: false },
+  { value: "ventilo", label: "Ventilo", needsDimension: false },
+  { value: "autre", label: "Autre", needsDimension: false },
+] as const;

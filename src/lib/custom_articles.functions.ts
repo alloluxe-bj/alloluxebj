@@ -19,7 +19,6 @@ export const listCustomArticles = createServerFn({ method: "GET" })
     const { data, error } = await (supabase as any)
       .from("custom_articles").select("*").order("name", { ascending: true });
     if (error) throw new Error(error.message);
-    // Strip supplier_price for non-admin users; server resolves price on insert.
     if (role !== "admin") {
       return (data ?? []).map((r: any) => ({ ...r, supplier_price: null }));
     }
@@ -31,25 +30,36 @@ export const createCustomArticle = createServerFn({ method: "POST" })
   .inputValidator((input) =>
     z.object({
       name: z.string().trim().min(1).max(80),
-      dimension: z.string().trim().min(1).max(60),
-      supplier_price: z.number().nonnegative(),
+      dimension: z.string().trim().max(60).optional().default(""),
+      supplier_price: z.number().nonnegative().optional().default(0),
+      category: z.string().trim().max(40).optional().nullable(),
+      quantity: z.number().int().positive().optional().nullable(),
     }).parse(input),
   )
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
     const role = await getRole(supabase, userId);
-    if (role !== "admin") throw new Error("Seul l'admin peut ajouter au catalogue.");
+    if (role !== "admin" && role !== "assistant") {
+      throw new Error("Non autorisé.");
+    }
+    const dim = data.dimension || "";
     const { data: existing } = await (supabase as any).from("custom_articles")
-      .select("id").eq("name", data.name).eq("dimension", data.dimension).maybeSingle();
-    if (existing) throw new Error("Cet article existe déjà.");
+      .select("id").eq("name", data.name).eq("dimension", dim).maybeSingle();
+    if (existing) {
+      throw new Error("Cet article existe déjà. Veuillez le sélectionner dans la liste.");
+    }
     const { data: row, error } = await (supabase as any).from("custom_articles").insert({
-      name: data.name, dimension: data.dimension,
-      supplier_price: data.supplier_price, created_by: userId,
+      name: data.name, dimension: dim,
+      supplier_price: data.supplier_price,
+      category: data.category ?? null,
+      quantity: data.quantity ?? null,
+      created_by: userId,
     }).select("id").single();
     if (error) throw new Error(error.message);
     await supabase.from("history").insert({
       entity_type: "custom_article", entity_id: row!.id, action: "created",
-      details: { name: data.name, dimension: data.dimension }, user_id: userId,
+      details: { name: data.name, dimension: dim, category: data.category ?? null },
+      user_id: userId,
     });
     return { id: row!.id };
   });

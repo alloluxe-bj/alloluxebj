@@ -1,267 +1,474 @@
-AllôLuxe — Final Adjustments Plan (VALIDATED WITH FIXES)
+AllôLuxe — Final Adjustments V2 (PRODUCTION READY)
 
-Scoped to the change list. No refactors of unrelated code; existing flows kept backward-compatible.
-
----
-
-1. Role-based supplier price visibility (security)
-
-Server: in every read (listSales, listSalesForExport, dashboard, trash), strip supplier_price and assistant_gain from rows when caller role is assistant or delivery. Admin keeps full data.
-
-Add helper sanitizeSaleForRole(row, role) and APPLY IT to ALL returned data including nested objects (IMPORTANT for multi-article).
-
-custom_articles: list returns supplier_price only for admin; assistant sees null (form sends only custom_article_id, server resolves price).
-
-Front: dimension dropdown label
-
-Admin: "1m60 · 22,500 FCFA (achat)"  
-Assistant: "1m60" only  
-Livreur: no sales form access (already enforced)
-
-No supplier_price in any DOM/network payload for non-admin (STRICT — includes second_item).
+Plan d'implémentation strict, sans casser l'existant. Toutes les extensions sont additives.
 
 ---
 
-2. Sales tab
+## 1. Export PDF direct (Point 6 derniers jours)
 
-2a. Auto status change (programmée → en_cours_livraison)
+- Remplacer window.print() par génération PDF côté client via jsPDF + autoTable
+- Téléchargement automatique (aucune preview)
 
-Add SQL function [public.auto](http://public.auto)_progress_scheduled_sales() and a pg_cron job (every 15 min) that updates sales where:
-
-status = 'programmee'  
-AND scheduled_delivery_date <= CURRENT_DATE  
-AND deleted_at IS NULL
-
-👉 THEN update to:
-
-status = 'en_cours_livraison' (STRICT VALUE — do not rename)
-
-Also do a "lazy" upgrade in listSales server fn on each fetch to make it instant for current user.
+Nom du fichier :  
+AlloLuxe_Point_.pdf
 
 ---
 
-2b. Search by client phone
+## 2. Sales tab — Ordre des articles
 
-Add q filter to listSales; front: search input above filters.
+Dans src/lib/config.ts :
 
----
-
-2c. Multi-article (optional 2nd article)
-
-New column:  
-sales.second_item jsonb null  
-({article, dimension, color, amount, supplier_price, assistant_gain, custom_name?})
-
-⚠️ CRITICAL SECURITY RULE:  
-supplier_price and assistant_gain inside second_item MUST NEVER be returned to assistant or livreur.
-
-sanitizeSaleForRole MUST also sanitize second_item.
-
-Total amount/supplier/assistant gain aggregates both items server-side ONLY.
-
-Form: "+ Ajouter un 2e article" toggle reveals same sub-form.
+pose_tv, armoire, gueridon, television, porte_verre, complet, pose_tv_luxueux, gueridon_luxueux, autre
 
 ---
 
-2d. Article catalog update
+## 3. Article Télévision (nouveau)
 
-Update src/lib/config.ts:
+### Configuration
 
-Remove luxueux combo.
+Dimensions :
 
-Add pose_tv_luxueux with:  
-1m20 → 17500  
-1m60 → 22500
+- 32"
+- 45"
+- 50"
 
-Add gueridon_luxueux with:  
-70/55 → 17500  
-90/60 → 22500
+### Formulaire (sales.tsx)
 
-COMPLET (PACK):
+- Masquer champ Couleur
+- Afficher champ Modèle dynamique
+- Montant manuel
 
-When user selects "Complet (pack)" in ARTICLE field:
+### Logique
 
-👉 THEN the DIMENSION FIELD (UI DROPDOWN) must display ONLY:
+- 32"/45" → LED ou SMART
+- 50" → SMART uniquement
 
-Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20 → 50000  
-Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20 → 55000  
-Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m60 → 65000
+### Base de données
 
-⚠️ STRICT UI RULE:  
-These options must appear ONLY inside the DIMENSION dropdown  
-NOT as a separate field  
-NOT inside article selection
+Colonne :  
+tv_model TEXT NULL
 
-Drop detectCompletPack auto-detection.
+### 🔒 CONTRAINTE (FIX CRITIQUE)
 
-Update computeAssistantGain mappings.
+```sql
+ALTER TABLE sales
+ADD CONSTRAINT tv_model_check
+CHECK (
+  tv_model IS NULL OR
+  tv_model IN ('LED', 'SMART')
+);
 
----
-
-2e. Colors
-
-Replace COLORS =  
-Suze, Blanc, Militaire, Blanc sale, Jaune pure, Jaune claire, Noire traits blancs
+```
 
 ---
 
-2f. Receipt + WhatsApp
+## 4. Prix fournisseur TV (admin only)
 
-New server fn generateReceipt(saleId) returning receipt (HTML/PDF).
+Helper serveur :
 
-Button: "Envoyer facture WhatsApp" (admin + assistant)
+- 32" → LED 50000 / SMART 55000
+- 45" → LED 75000 / SMART 80000
+- 50" → SMART 90000
 
-Behavior:
-
-Open wa.me/?text=  
-Download receipt PDF simultaneously
-
-⚠️ CURRENT LIMITATION (ACCEPTED):  
-User attaches receipt manually (WhatsApp Web limitation)
-
-⚠️ ARCHITECTURE REQUIREMENT:  
-Code must allow future WhatsApp Business API integration for automatic attachment.
-
-Hidden for livreur.
+Invisible côté assistant/livreur.
 
 ---
 
-2g. Walk-in (Retrait boutique)
+## 5. Article Autre — Catalogue intelligent
 
-New boolean column sales.walk_in default false.
+### Migration
 
-Form: checkbox "Retrait boutique"
+Ajouter :
 
-Behavior:
+- category TEXT (moquette|rideaux|woofer|ventilo|autre)
 
-No livreur assignment  
-Date optional  
-Can directly set status = 'livre'
-
-Included in dashboard.
+Index unique conservé :  
+(name, dimension)
 
 ---
 
-2h. Edit sale (admin only)
+### Formulaire
 
-New server fn updateSale (admin role check).
+Champs :
 
-Form reused in edit mode.
-
-Button "Modifier" visible only to admin.
-
----
-
-2i. Author tag
-
-Columns:
-
-sales.created_by_role text  
-sales.created_by_name text
-
-Filled on insert.
-
-Display:
-
-Admin → "Admin"  
-Assistant → name or ID
+- Nom
+- Catégorie
+- Quantité (obligatoire)
 
 ---
 
-3. Deliveries tab
+### Cas dynamiques
 
-Livreur sees ONLY:
+Moquette / Rideaux :
 
-assigned_to = me  
-OR (is_unassigned = true AND status IN ('programmee','en_cours_livraison'))
+- Dimension
+- Quantité
+- Montant
 
-"Je gère" button:
+Woofer / Ventilo / Autres :
 
-atomic update  
-assigned_to = me  
-is_unassigned = false
-
-WHERE id=? AND is_unassigned=true
-
-"Se désister" button:
-
-assigned_to = null  
-is_unassigned = true
-
-Only if assigned_to = me AND status != 'livre'
-
-History:
-
-assigned_to = me AND status = 'livre'
-
-On delivery:
-
-store delivered_by = auth.uid()
+- Quantité
+- Montant
 
 ---
 
-4. Expenses
+### Anti-doublon
 
-Add updateExpense server fn + "Modifier" button (admin)
+Si (nom + dimension) existe :
 
----
-
-5. Notifications
-
-Extend notify.ts:
-
-assigned delivery → [200,100,200]  
-available delivery → [400]  
-delivery completed → [100,80,100,80,100]
-
-Use Notification API (browser)
-
-⚠️ LIMITATION ACCEPTED:  
-Works in background but not when fully closed
-
-⚠️ FUTURE REQUIREMENT:  
-Architecture must be compatible with FCM / push notifications
+Erreur :  
+"Cet article existe déjà…"
 
 ---
 
-6. Performance
+### Auto-enregistrement
 
-Add staleTime: 30_000
-
-Optimize queries  
-Reduce re-renders  
-Cache frequent data
-
-Add indexes:
-
-idx_sales_status_deleted  
-idx_sales_client_phone
+- Sauvegarde automatique
+- Réutilisable dans dropdown
 
 ---
 
-Files to touch
+## 6. Multi-article — 3e article
 
-src/lib/config.ts  
-src/lib/sales.functions.ts  
-src/lib/expenses.functions.ts  
-src/lib/custom_articles.functions.ts  
-src/lib/dashboard.functions.ts  
-src/lib/notify.ts
+### Migration
 
-src/routes/_authenticated/sales.tsx  
-src/routes/_authenticated/deliveries.tsx  
-src/routes/_authenticated/expenses.tsx  
-src/routes/_authenticated/trash.tsx
-
-Migration required.
+sales.third_item JSONB NULL
 
 ---
 
-Final validation conditions
+### UI
 
-✔ Strict use of "en_cours_livraison"  
-✔ No supplier_price leakage (including second_item)  
-✔ Complet packs ONLY in dimension dropdown  
-✔ WhatsApp ready for future automation  
-✔ Notification system upgrade-ready  
-✔ No regression
+Bouton :  
+"+ Ajouter un 3e article"
+
+---
+
+### 🔒 VALIDATION (FIX CRITIQUE)
+
+Validation serveur obligatoire :
+
+```ts
+function validateItem(item) {
+  return (
+    item &&
+    typeof item.article === 'string' &&
+    typeof item.quantity === 'number' &&
+    typeof item.amount === 'number'
+  )
+}
+
+```
+
+Rejeter si invalide.
+
+---
+
+### Sécurité
+
+sanitizeSaleForRole :
+
+- Supprimer supplier_price
+- Supprimer assistant_gain
+
+---
+
+### Calculs
+
+Somme des 3 articles côté serveur.
+
+---
+
+## 7. Status auto à minuit
+
+### Cron
+
+pg_cron :  
+0 0 * * *
+
+---
+
+### Fonction
+
+programmee → en_cours  
+si scheduled_delivery_date <= CURRENT_DATE
+
+---
+
+### 🌍 TIMEZONE (FIX CRITIQUE)
+
+Configurer :
+
+```sql
+SET TIME ZONE 'Africa/Porto-Novo';
+
+```
+
+OU gérer dans la fonction.
+
+---
+
+### Lazy check
+
+Conservé dans listSales.
+
+---
+
+## 8. Prévisions (forecasts)
+
+### Table
+
+forecasts :
+
+- id
+- type (expense|income)
+- label
+- amount
+- date
+- status (pending|confirmed|rejected)
+- created_by
+- confirmed_at
+- created_at
+- deleted_at
+
+---
+
+### Sécurité
+
+- RLS admin only
+- GRANT authenticated + service_role
+
+---
+
+### UI
+
+- Route /forecasts OU onglets
+- Expenses / Other-income
+
+---
+
+### Workflow
+
+- Créer prévision
+- Confirmer → devient réelle entrée/sortie
+- Mise à jour dashboard
+
+---
+
+### Édition
+
+Admin peut modifier :
+
+- date
+- montant
+
+---
+
+## 9. Notifications externes (PWA-ready)
+
+- manifest.webmanifest
+- Service Worker minimal
+
+---
+
+### Règles
+
+- Désactivé en preview
+- Activé en production
+
+---
+
+### Activation
+
+requestNotificationPermission()
+
+---
+
+### Triggers
+
+Livreur :
+
+- nouvelle livraison
+- assignation
+
+Admin :
+
+- livraison terminée
+- rappel prévision
+
+---
+
+## 10. Fix delete user
+
+### Problème
+
+FK bloquent suppression auth.users
+
+---
+
+### Solution
+
+Configurer :
+
+- [profiles.id](http://profiles.id) → CASCADE
+- user_roles.user_id → CASCADE
+- sales.* → SET NULL
+- expenses.created_by → SET NULL
+- other_income.created_by → SET NULL
+- custom_articles.created_by → SET NULL
+- history.user_id → SET NULL
+- forecasts.created_by → SET NULL
+
+---
+
+## 11. Facture professionnelle
+
+### Génération PDF
+
+generateReceiptPdf(sale)
+
+---
+
+### Contenu
+
+Header :  
+AllôLuxe  
++229 59 49 64 76
+
+Abomey-Calavi Carrefour Gbègnigan
+
+---
+
+N° reçu :  
+ID court (8 chars) + date/heure
+
+---
+
+Client :  
+Téléphone
+
+---
+
+Table :
+
+Article | Dimension/Modèle | Qté | Montant
+
+---
+
+Total
+
+---
+
+Footer :  
+Merci pour votre confiance — AllôLuxe
+
+---
+
+### WhatsApp
+
+Ouverture :
+
+wa.me/?text=...
+
+---
+
+### 📱 NORMALISATION NUMÉRO (FIX CRITIQUE)
+
+```ts
+function formatPhone(phone) {
+  return phone.replace(/\D/g, '').replace(/^0/, '229');
+}
+
+```
+
+Utiliser toujours :
+
+wa.me/229XXXXXXXX
+
+---
+
+### Fallback
+
+Bouton :  
+Télécharger facture
+
+---
+
+## 12. Validation finale
+
+✔ No supplier_price leak  
+✔ TV sans couleur  
+✔ Catalogue sans doublon  
+✔ Validation JSON stricte  
+✔ Cron minuit exact (timezone OK)  
+✔ WhatsApp toujours fonctionnel  
+✔ Aucune régression
+
+---
+
+## Fichiers touchés
+
+### Migrations
+
+- [sales.tv](http://sales.tv)_model
+- sales.third_item
+- custom_articles.category
+- forecasts (nouvelle table)
+- FK cascade/set null
+- contrainte tv_model
+- timezone cron
+
+---
+
+### Code
+
+- config.ts
+- config.server.ts
+- sales.functions.ts
+- custom_articles.functions.ts
+- forecasts.functions.ts (NEW)
+- auth.functions.ts
+- receipt.ts (NEW)
+- export.functions.ts
+
+---
+
+### Routes
+
+- sales.tsx
+- expenses.tsx
+- other-income.tsx
+- dashboard.tsx
+- route.tsx
+- __root.tsx
+
+---
+
+### Public
+
+- manifest.webmanifest
+- sw.js
+
+---
+
+### Package
+
+- jspdf
+- jspdf-autotable
+
+---
+
+## Risques connus (acceptés)
+
+- WhatsApp ne peut pas attacher automatiquement le PDF
+- FCM non encore implémenté (structure prête)
+- Service Worker désactivé en preview
+
+---
+
+## RESULTAT FINAL
+
+- Système stable
+- Données sécurisées
+- UX propre
+- Logique métier verrouillée
+- Produit prêt à être exploité commercialement

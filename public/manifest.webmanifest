@@ -1,0 +1,17 @@
+{
+  "name": "AllôLuxe",
+  "short_name": "AllôLuxe",
+  "description": "Système de gestion des ventes, livraisons et finances AllôLuxe.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2c3e8a",
+  "icons": [
+    {
+      "src": "https://storage.googleapis.com/gpt-engineer-file-uploads/LBIwRASJjfexzmyzWJLSAg8zGs73/social-images/social-1780449597379-AloLuxe.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any"
+    }
+  ]
+}
