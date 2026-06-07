@@ -10,8 +10,10 @@ import { listCustomArticles, createCustomArticle } from "@/lib/custom_articles.f
 import { getMe } from "@/lib/auth.functions";
 import {
   ARTICLES, COLORS, STATUS_META, fmtMoney, getArticleLabel,
-  computeAssistantGain, waLink, RECEIPT_WHATSAPP_MESSAGE, type SaleStatus,
+  computeAssistantGain, waLink, RECEIPT_WHATSAPP_MESSAGE,
+  getTvModelOptions, CUSTOM_CATEGORIES, type SaleStatus,
 } from "@/lib/config";
+import { generateReceiptPdf } from "@/lib/receipt";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,7 +30,12 @@ export const Route = createFileRoute("/_authenticated/sales")({
 });
 
 type ItemDraft = {
-  article: string; dimension: string; color: string; amount: string;
+  article: string;
+  dimension: string;
+  color: string;
+  amount: string;
+  tv_model?: string;
+  quantity?: string;
   customId?: string;
 };
 
@@ -70,9 +77,9 @@ function SalesPage() {
   const sendReceipt = useMutation({
     mutationFn: (id: string) => receiptFn({ data: { id } }),
     onSuccess: (r: any) => {
-      printReceipt(r);
+      generateReceiptPdf(r);
       window.open(waLink(r.client_phone, RECEIPT_WHATSAPP_MESSAGE), "_blank");
-      toast.success("Reçu généré — joignez-le dans WhatsApp.");
+      toast.success("Facture téléchargée — joignez-la sur WhatsApp.");
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -148,11 +155,25 @@ function SalesPage() {
                       </span>
                     )}
                   </div>
-                  <div className="mt-2 font-semibold">{getArticleLabel(s.article)} · {s.dimension}</div>
-                  <div className="text-sm text-muted-foreground">Couleur: {s.color}</div>
+                  <div className="mt-2 font-semibold">
+                    {getArticleLabel(s.article)} · {s.dimension}
+                    {s.tv_model && <span className="text-xs ml-1">({s.tv_model})</span>}
+                  </div>
+                  {s.article !== "television" && (
+                    <div className="text-sm text-muted-foreground">Couleur: {s.color}</div>
+                  )}
                   {s.second_item && (
                     <div className="text-xs mt-1 pl-2 border-l-2 border-primary/40">
-                      + {getArticleLabel(s.second_item.article)} · {s.second_item.dimension} · {s.second_item.color}
+                      + {getArticleLabel(s.second_item.article)} · {s.second_item.dimension}
+                      {s.second_item.tv_model ? ` (${s.second_item.tv_model})` : ""}
+                      {s.second_item.color ? ` · ${s.second_item.color}` : ""}
+                    </div>
+                  )}
+                  {s.third_item && (
+                    <div className="text-xs mt-1 pl-2 border-l-2 border-primary/40">
+                      + {getArticleLabel(s.third_item.article)} · {s.third_item.dimension}
+                      {s.third_item.tv_model ? ` (${s.third_item.tv_model})` : ""}
+                      {s.third_item.color ? ` · ${s.third_item.color}` : ""}
                     </div>
                   )}
                   <div className="text-sm flex items-center gap-2 mt-1">
@@ -263,7 +284,10 @@ function ItemForm({
   item: ItemDraft; onChange: (it: ItemDraft) => void;
   isAdmin: boolean; isAssistant: boolean; customs: any[];
 }) {
-  const dims = item.article && item.article !== "autre" ? ARTICLES[item.article]?.dimensions ?? [] : [];
+  const isTv = item.article === "television";
+  const isCustom = item.article === "autre";
+  const dims = item.article && !isCustom ? ARTICLES[item.article]?.dimensions ?? [] : [];
+  const tvModels = isTv ? getTvModelOptions(item.dimension) : [];
   const amt = Number(item.amount) || 0;
   const previewGain = isAssistant && item.article && item.dimension && amt > 0
     ? computeAssistantGain(item.article, item.dimension, amt) : 0;
@@ -272,7 +296,8 @@ function ItemForm({
     <div className="space-y-3 rounded-xl border p-3 bg-card">
       <div className="space-y-1.5">
         <Label>Article</Label>
-        <Select value={item.article} onValueChange={(v) => onChange({ ...item, article: v, dimension: "", customId: "" })}>
+        <Select value={item.article} onValueChange={(v) =>
+          onChange({ ...item, article: v, dimension: "", color: "", tv_model: "", customId: "" })}>
           <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
           <SelectContent>
             {Object.entries(ARTICLES).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}
@@ -280,15 +305,18 @@ function ItemForm({
         </Select>
       </div>
 
-      {item.article && item.article !== "autre" && (
+      {item.article && !isCustom && (
         <div className="space-y-1.5">
           <Label>Dimension</Label>
-          <Select value={item.dimension} onValueChange={(v) => onChange({ ...item, dimension: v })}>
+          <Select value={item.dimension} onValueChange={(v) =>
+            onChange({ ...item, dimension: v, tv_model: "" })}>
             <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
             <SelectContent>
               {dims.map((d) => (
                 <SelectItem key={d.label} value={d.label}>
-                  {isAdmin ? `${d.label} · ${fmtMoney(d.supplierPrice)} (achat)` : d.label}
+                  {isAdmin && !isTv && d.supplierPrice
+                    ? `${d.label} · ${fmtMoney(d.supplierPrice)} (achat)`
+                    : d.label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -296,34 +324,33 @@ function ItemForm({
         </div>
       )}
 
-      {item.article === "autre" && (
+      {isTv && item.dimension && (
         <div className="space-y-1.5">
-          <Label>Article personnalisé (catalogue)</Label>
-          <Select value={item.customId || ""} onValueChange={(v) => {
-            const sel = customs.find((c: any) => c.id === v);
-            onChange({ ...item, customId: v, dimension: sel?.dimension || "" });
-          }}>
-            <SelectTrigger><SelectValue placeholder={customs.length ? "Choisir" : "Catalogue vide"} /></SelectTrigger>
+          <Label>Modèle TV</Label>
+          <Select value={item.tv_model || ""} onValueChange={(v) => onChange({ ...item, tv_model: v })}>
+            <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
             <SelectContent>
-              {customs.map((c: any) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.name} · {c.dimension}{isAdmin && c.supplier_price != null ? ` · ${fmtMoney(c.supplier_price)}` : ""}
-                </SelectItem>
-              ))}
+              {tvModels.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
       )}
 
-      <div className="space-y-1.5">
-        <Label>Couleur</Label>
-        <Select value={item.color} onValueChange={(v) => onChange({ ...item, color: v })}>
-          <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
-          <SelectContent>
-            {COLORS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
+      {isCustom && (
+        <CustomArticlePicker item={item} onChange={onChange} customs={customs} isAdmin={isAdmin} />
+      )}
+
+      {!isTv && item.article && (
+        <div className="space-y-1.5">
+          <Label>Couleur</Label>
+          <Select value={item.color} onValueChange={(v) => onChange({ ...item, color: v })}>
+            <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
+            <SelectContent>
+              {COLORS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       <div className="space-y-1.5">
         <Label>Montant (FCFA)</Label>
@@ -335,42 +362,70 @@ function ItemForm({
   );
 }
 
+function CustomArticlePicker({ item, onChange, customs, isAdmin }: {
+  item: ItemDraft; onChange: (it: ItemDraft) => void; customs: any[]; isAdmin: boolean;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label>Article personnalisé (catalogue)</Label>
+      <Select value={item.customId || ""} onValueChange={(v) => {
+        const sel = customs.find((c: any) => c.id === v);
+        onChange({ ...item, customId: v, dimension: sel?.dimension || sel?.name || "" });
+      }}>
+        <SelectTrigger><SelectValue placeholder={customs.length ? "Choisir" : "Catalogue vide"} /></SelectTrigger>
+        <SelectContent>
+          {customs.map((c: any) => (
+            <SelectItem key={c.id} value={c.id}>
+              {c.name}{c.dimension ? ` · ${c.dimension}` : ""}
+              {isAdmin && c.supplier_price ? ` · ${fmtMoney(c.supplier_price)}` : ""}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin: boolean }) {
   const [open, setOpen] = useState(false);
   const [main, setMain] = useState<ItemDraft>(emptyItem());
   const [second, setSecond] = useState<ItemDraft | null>(null);
+  const [third, setThird] = useState<ItemDraft | null>(null);
   const [phone, setPhone] = useState("");
   const [date, setDate] = useState("");
   const [walkIn, setWalkIn] = useState(false);
   const [assignedTo, setAssignedTo] = useState("");
-  const [newName, setNewName] = useState("");
-  const [newDim, setNewDim] = useState("");
-  const [newSupplier, setNewSupplier] = useState("");
 
   const qc = useQueryClient();
   const fn = useServerFn(createSale);
   const livreursFn = useServerFn(listAvailableLivreurs);
   const customFn = useServerFn(listCustomArticles);
-  const createCustomFn = useServerFn(createCustomArticle);
 
   const { data: livreurs = [] } = useQuery({
     queryKey: ["available-livreurs"], queryFn: () => livreursFn(), enabled: open && !walkIn,
   });
+  const anyCustom = main.article === "autre" || second?.article === "autre" || third?.article === "autre";
   const { data: customs = [] } = useQuery({
-    queryKey: ["custom-articles"], queryFn: () => customFn(),
-    enabled: open && (main.article === "autre" || second?.article === "autre"),
+    queryKey: ["custom-articles"], queryFn: () => customFn(), enabled: open && anyCustom,
   });
 
   function toPayload(it: ItemDraft) {
     const payload: any = {
-      article: it.article, dimension: it.dimension, color: it.color, amount: Number(it.amount),
+      article: it.article,
+      dimension: it.dimension,
+      color: it.color || null,
+      amount: Number(it.amount),
     };
+    if (it.article === "television") {
+      payload.tv_model = it.tv_model || null;
+    }
     if (it.article === "autre") {
       const sel = customs.find((c: any) => c.id === it.customId);
       if (!sel) throw new Error("Veuillez sélectionner un article personnalisé.");
       payload.custom_name = sel.name;
       payload.custom_supplier_price = Number(sel.supplier_price ?? 0);
-      payload.dimension = sel.dimension;
+      payload.custom_article_id = sel.id;
+      payload.dimension = sel.dimension || sel.name;
     }
     return payload;
   }
@@ -385,35 +440,27 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
         walk_in: walkIn,
       };
       if (second && second.article) data.second_item = toPayload(second);
+      if (third && third.article) data.third_item = toPayload(third);
       return fn({ data });
     },
     onSuccess: () => {
       qc.invalidateQueries();
       toast.success("Vente créée");
       setOpen(false);
-      setMain(emptyItem()); setSecond(null);
+      setMain(emptyItem()); setSecond(null); setThird(null);
       setPhone(""); setDate(""); setAssignedTo(""); setWalkIn(false);
     },
     onError: (e: any) => toast.error(e.message),
   });
 
-  const createCustom = useMutation({
-    mutationFn: () => createCustomFn({
-      data: { name: newName, dimension: newDim, supplier_price: Number(newSupplier) },
-    }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["custom-articles"] });
-      toast.success("Article ajouté au catalogue");
-      setNewName(""); setNewDim(""); setNewSupplier("");
-    },
-    onError: (e: any) => toast.error(e.message),
-  });
-
-  const disabled = create.isPending
-    || !main.article || !main.color || !main.amount
-    || (main.article !== "autre" && !main.dimension)
-    || (main.article === "autre" && !main.customId)
-    || !phone;
+  const itemOk = (it: ItemDraft) => {
+    if (!it.article || !it.amount) return false;
+    if (it.article === "television") return !!it.dimension && !!it.tv_model;
+    if (it.article === "autre") return !!it.customId;
+    return !!it.dimension && !!it.color;
+  };
+  const disabled = create.isPending || !itemOk(main) || !phone
+    || (!!second && !itemOk(second)) || (!!third && !itemOk(third));
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -434,7 +481,8 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label className="text-sm font-semibold">2e article</Label>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setSecond(null)}>
+                <Button type="button" variant="ghost" size="sm"
+                  onClick={() => { setSecond(null); setThird(null); }}>
                   <X className="w-4 h-4" />
                 </Button>
               </div>
@@ -442,21 +490,26 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
             </div>
           )}
 
-          {isAdmin && (main.article === "autre" || second?.article === "autre") && (
-            <details className="text-xs border rounded-lg p-3 bg-secondary/40">
-              <summary className="cursor-pointer text-primary font-medium">+ Ajouter un nouvel article au catalogue</summary>
-              <div className="space-y-2 mt-2">
-                <Input placeholder="Nom" value={newName} onChange={(e) => setNewName(e.target.value)} />
-                <Input placeholder="Dimension" value={newDim} onChange={(e) => setNewDim(e.target.value)} />
-                <Input type="number" placeholder="Prix fournisseur" value={newSupplier}
-                  onChange={(e) => setNewSupplier(e.target.value)} />
-                <Button type="button" size="sm" variant="secondary"
-                  disabled={!newName || !newDim || !newSupplier || createCustom.isPending}
-                  onClick={() => createCustom.mutate()}>
-                  Ajouter au catalogue
+          {second && !third && (
+            <Button type="button" variant="outline" className="w-full rounded-xl"
+              onClick={() => setThird(emptyItem())}>
+              <Plus className="w-4 h-4 mr-1" /> Ajouter un 3e article
+            </Button>
+          )}
+          {third && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-sm font-semibold">3e article</Label>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setThird(null)}>
+                  <X className="w-4 h-4" />
                 </Button>
               </div>
-            </details>
+              <ItemForm item={third} onChange={setThird} isAdmin={isAdmin} isAssistant={isAssistant} customs={customs} />
+            </div>
+          )}
+
+          {anyCustom && (
+            <CatalogAddForm onAdded={() => qc.invalidateQueries({ queryKey: ["custom-articles"] })} />
           )}
 
           <div className="space-y-1.5">
@@ -499,30 +552,109 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
   );
 }
 
+function CatalogAddForm({ onAdded }: { onAdded: () => void }) {
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState("");
+  const [dimension, setDimension] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [supplier, setSupplier] = useState("");
+  const createCustomFn = useServerFn(createCustomArticle);
+  const cat = CUSTOM_CATEGORIES.find((c) => c.value === category);
+  const needsDim = !!cat?.needsDimension;
+
+  const m = useMutation({
+    mutationFn: () => createCustomFn({
+      data: {
+        name,
+        category: category || null,
+        dimension: needsDim ? dimension : "",
+        quantity: quantity ? Number(quantity) : null,
+        supplier_price: supplier ? Number(supplier) : 0,
+      },
+    }),
+    onSuccess: () => {
+      onAdded();
+      toast.success("Article ajouté au catalogue");
+      setName(""); setCategory(""); setDimension(""); setQuantity(""); setSupplier("");
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const canSubmit = !!name && !!category && !!quantity && (!needsDim || !!dimension);
+
+  return (
+    <details className="text-xs border rounded-lg p-3 bg-secondary/40">
+      <summary className="cursor-pointer text-primary font-medium">+ Ajouter un nouvel article au catalogue</summary>
+      <div className="space-y-2 mt-2">
+        <Input placeholder="Nom de l'article" value={name} onChange={(e) => setName(e.target.value)} />
+        <Select value={category} onValueChange={setCategory}>
+          <SelectTrigger><SelectValue placeholder="Catégorie" /></SelectTrigger>
+          <SelectContent>
+            {CUSTOM_CATEGORIES.map((c) => (
+              <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {needsDim && (
+          <Input placeholder="Dimension" value={dimension} onChange={(e) => setDimension(e.target.value)} />
+        )}
+        <Input type="number" min="1" placeholder="Quantité"
+          value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+        <Input type="number" min="0" placeholder="Prix fournisseur (admin)"
+          value={supplier} onChange={(e) => setSupplier(e.target.value)} />
+        <Button type="button" size="sm" variant="secondary"
+          disabled={!canSubmit || m.isPending}
+          onClick={() => m.mutate()}>
+          {m.isPending ? "..." : "Ajouter au catalogue"}
+        </Button>
+      </div>
+    </details>
+  );
+}
+
 function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
+  const mainAmount = Number(sale.amount)
+    - Number(sale.second_item?.amount ?? 0)
+    - Number(sale.third_item?.amount ?? 0);
   const [main, setMain] = useState<ItemDraft>({
-    article: sale.article, dimension: sale.dimension, color: sale.color,
-    amount: String(sale.amount - (sale.second_item?.amount ?? 0)),
+    article: sale.article, dimension: sale.dimension, color: sale.color || "",
+    amount: String(mainAmount > 0 ? mainAmount : sale.amount),
+    tv_model: sale.tv_model || "",
   });
   const [second, setSecond] = useState<ItemDraft | null>(sale.second_item ? {
     article: sale.second_item.article, dimension: sale.second_item.dimension,
-    color: sale.second_item.color, amount: String(sale.second_item.amount),
+    color: sale.second_item.color || "", amount: String(sale.second_item.amount),
+    tv_model: sale.second_item.tv_model || "",
+  } : null);
+  const [third, setThird] = useState<ItemDraft | null>(sale.third_item ? {
+    article: sale.third_item.article, dimension: sale.third_item.dimension,
+    color: sale.third_item.color || "", amount: String(sale.third_item.amount),
+    tv_model: sale.third_item.tv_model || "",
   } : null);
   const [phone, setPhone] = useState(sale.client_phone);
   const [date, setDate] = useState(sale.scheduled_delivery_date || "");
   const qc = useQueryClient();
   const fn = useServerFn(updateSale);
 
+  function payload(it: ItemDraft | null) {
+    if (!it) return null;
+    return {
+      article: it.article, dimension: it.dimension,
+      color: it.article === "television" ? null : it.color,
+      amount: Number(it.amount),
+      tv_model: it.tv_model || null,
+    };
+  }
+
   const m = useMutation({
     mutationFn: () => fn({
       data: {
         id: sale.id,
-        article: main.article, dimension: main.dimension, color: main.color, amount: Number(main.amount),
-        client_phone: phone, scheduled_delivery_date: date || null,
-        second_item: second ? {
-          article: second.article, dimension: second.dimension, color: second.color,
-          amount: Number(second.amount),
-        } : null,
+        ...payload(main)!,
+        client_phone: phone,
+        scheduled_delivery_date: date || null,
+        second_item: payload(second),
+        third_item: payload(third),
       },
     }),
     onSuccess: () => { qc.invalidateQueries(); toast.success("Vente modifiée"); onClose(); },
@@ -546,6 +678,17 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
               <ItemForm item={second} onChange={setSecond} isAdmin isAssistant={false} customs={[]} />
             </div>
           )}
+          {third && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-sm font-semibold">3e article</Label>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setThird(null)}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+              <ItemForm item={third} onChange={setThird} isAdmin isAssistant={false} customs={[]} />
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label>Numéro du client</Label>
             <Input type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} />
@@ -559,41 +702,4 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
       </DialogContent>
     </Dialog>
   );
-}
-
-function printReceipt(r: any) {
-  const w = window.open("", "_blank", "width=420,height=600");
-  if (!w) return;
-  const date = new Date(r.created_at).toLocaleString("fr-FR");
-  const items = [
-    `<tr><td>${escapeHtml(getArticleLabel(r.article))} · ${escapeHtml(r.dimension)} · ${escapeHtml(r.color)}</td></tr>`,
-    r.second_item ? `<tr><td>${escapeHtml(getArticleLabel(r.second_item.article))} · ${escapeHtml(r.second_item.dimension)} · ${escapeHtml(r.second_item.color)}</td></tr>` : "",
-  ].join("");
-  w.document.write(`
-    <!doctype html><html><head><title>Reçu AllôLuxe</title>
-    <style>
-      body{font-family:system-ui;-webkit-font-smoothing:antialiased;padding:24px;color:#1A202C}
-      h1{color:#5A67D8;margin:0 0 4px}
-      .meta{color:#666;font-size:12px;margin-bottom:16px}
-      table{width:100%;border-collapse:collapse;margin-bottom:16px}
-      td{padding:8px 0;border-bottom:1px solid #eee;font-size:14px}
-      .total{font-size:20px;font-weight:700;text-align:right;margin-top:8px}
-      .footer{margin-top:24px;font-size:12px;color:#888;text-align:center}
-    </style></head><body>
-      <h1>AllôLuxe</h1>
-      <div class="meta">Reçu #${r.id.slice(0,8)} — ${date}</div>
-      <div class="meta">Client: ${escapeHtml(r.client_phone)}${r.walk_in ? " · Retrait boutique" : ""}</div>
-      <table>${items}</table>
-      <div class="total">Total: ${fmtMoney(r.amount)}</div>
-      <div class="footer">Merci pour votre confiance.</div>
-      <script>window.onload=()=>window.print();</script>
-    </body></html>
-  `);
-  w.document.close();
-}
-
-function escapeHtml(s: string) {
-  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]!));
 }

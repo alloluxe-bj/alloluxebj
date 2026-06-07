@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { getDashboard } from "@/lib/dashboard.functions";
 import { exportLivredLast6Days } from "@/lib/export.functions";
+import { generateReportPdf } from "@/lib/receipt";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fmtMoney, getArticleLabel } from "@/lib/config";
@@ -11,7 +12,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
   ShoppingCart, CheckCircle2, XCircle, TrendingUp, TrendingDown, Wallet, PiggyBank,
-  FileDown, Printer,
+  FileDown, FileText,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -31,6 +32,7 @@ function DashboardPage() {
   const { data } = useQuery({
     queryKey: ["dashboard", range],
     queryFn: () => fn({ data: { range } }),
+    staleTime: 30_000,
   });
 
   const savings = data?.savings ?? 0;
@@ -53,31 +55,18 @@ function DashboardPage() {
       const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url; a.download = `alloluxe-livres-${new Date().toISOString().slice(0,10)}.csv`;
+      a.href = url; a.download = `AlloLuxe_Point_${new Date().toISOString().slice(0,10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (e: any) { toast.error(e.message); }
   }
 
-  async function printPdf() {
+  async function downloadPdf() {
     try {
       const rows = await exportFn();
       if (!rows.length) { toast.info("Aucune vente livrée sur les 6 derniers jours."); return; }
       const total = rows.reduce((a: number, r: any) => a + r.profit, 0);
-      const html = `<!doctype html><html><head><meta charset="utf-8"><title>AllôLuxe — Ventes livrées (6 derniers jours)</title>
-        <style>body{font-family:system-ui,sans-serif;padding:24px;color:#1A202C}
-        h1{font-size:18px;margin:0 0 4px} p{color:#666;margin:0 0 16px;font-size:12px}
-        table{width:100%;border-collapse:collapse;font-size:12px} th,td{border:1px solid #ddd;padding:6px 8px;text-align:left}
-        th{background:#5A67D8;color:#fff} tfoot td{font-weight:bold;background:#f7fafc}</style></head>
-        <body><h1>AllôLuxe — Ventes livrées</h1><p>Période: 6 derniers jours · Généré le ${new Date().toLocaleString("fr-FR")}</p>
-        <table><thead><tr><th>Article</th><th>Dimension</th><th>Couleur</th><th>Date</th><th>Montant</th><th>Profit</th></tr></thead>
-        <tbody>${rows.map((r: any) => `<tr><td>${getArticleLabel(r.article)}</td><td>${r.dimension}</td><td>${r.color}</td>
-          <td>${new Date(r.date).toLocaleString("fr-FR")}</td><td>${fmtMoney(r.amount)}</td><td>${fmtMoney(r.profit)}</td></tr>`).join("")}</tbody>
-        <tfoot><tr><td colspan="5" style="text-align:right">Total bénéfices</td><td>${fmtMoney(total)}</td></tr></tfoot></table>
-        <script>window.onload=()=>{window.print()}</script></body></html>`;
-      const w = window.open("", "_blank");
-      if (!w) { toast.error("Bloqueur de popup détecté."); return; }
-      w.document.write(html); w.document.close();
+      generateReportPdf(rows, total);
     } catch (e: any) { toast.error(e.message); }
   }
 
@@ -127,8 +116,8 @@ function DashboardPage() {
           <Button onClick={downloadCsv} variant="outline" className="rounded-xl">
             <FileDown className="w-4 h-4 mr-1" /> Excel/CSV
           </Button>
-          <Button onClick={printPdf} className="rounded-xl">
-            <Printer className="w-4 h-4 mr-1" /> PDF (impression)
+          <Button onClick={downloadPdf} className="rounded-xl">
+            <FileText className="w-4 h-4 mr-1" /> Télécharger PDF
           </Button>
         </div>
       </Card>
