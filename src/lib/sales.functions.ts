@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   ARTICLES, COLORS, getSupplierPrice, isoWeekNumber, computeAssistantGain,
 } from "./config";
+import { getTvSupplierPriceServer } from "./config.server";
 
 type Role = "admin" | "assistant" | "delivery";
 
@@ -32,27 +33,34 @@ async function logHistory(supabase: any, userId: string, entry: {
 }
 
 // Strip sensitive financial fields from sales rows for non-admin roles.
+// Also sanitizes second_item and third_item (multi-article).
+function stripItem(it: any): any {
+  if (!it || typeof it !== "object") return it;
+  const { supplier_price, assistant_gain, ...rest } = it;
+  return rest;
+}
 function sanitizeSaleForRole(row: any, role: Role | null): any {
   if (!row || role === "admin") return row;
   const { supplier_price, assistant_gain, ...rest } = row;
-  const out: any = { ...rest };
-  if (rest.second_item && typeof rest.second_item === "object") {
-    const { supplier_price: _sp, assistant_gain: _ag, ...si } = rest.second_item;
-    out.second_item = si;
-  }
-  // Keep keys present but null for type safety on the client
-  out.supplier_price = null;
-  out.assistant_gain = null;
-  return out;
+  return {
+    ...rest,
+    supplier_price: null,
+    assistant_gain: null,
+    second_item: rest.second_item ? stripItem(rest.second_item) : null,
+    third_item: rest.third_item ? stripItem(rest.third_item) : null,
+  };
 }
 
 const itemSchema = z.object({
   article: z.string().min(1),
   dimension: z.string().min(1).optional().default(""),
-  color: z.string().min(1),
+  color: z.string().optional().nullable(),
   amount: z.number().nonnegative(),
+  tv_model: z.string().optional().nullable(),
+  quantity: z.number().int().positive().optional().nullable(),
   custom_name: z.string().optional().nullable(),
   custom_supplier_price: z.number().optional().nullable(),
+  custom_article_id: z.string().uuid().optional().nullable(),
 });
 
 const saleInput = itemSchema.extend({
@@ -61,15 +69,26 @@ const saleInput = itemSchema.extend({
   assigned_to: z.string().uuid().optional().nullable(),
   walk_in: z.boolean().optional().default(false),
   second_item: itemSchema.optional().nullable(),
+  third_item: itemSchema.optional().nullable(),
 });
 
-// Compute price + gain for a single item (admin/server side).
+// Resolve item: validates article + dimension + color and computes prices.
 function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
   const { article } = input;
   let dimension = input.dimension || "";
   let supplier_price = 0;
   let custom_name: string | null = null;
-  if (article === "autre") {
+  let tv_model: string | null = null;
+
+  if (article === "television") {
+    tv_model = (input.tv_model || "").trim();
+    if (!tv_model) throw new Error("Modèle TV requis.");
+    if (!["LED", "SMART"].includes(tv_model)) throw new Error("Modèle TV invalide.");
+    if (!['32"', '45"', '50"'].includes(dimension)) throw new Error("Dimension TV invalide.");
+    if (dimension === '50"' && tv_model === "LED") throw new Error("La 50\" est uniquement disponible en SMART.");
+    supplier_price = getTvSupplierPriceServer(dimension, tv_model);
+    if (!supplier_price) throw new Error("Combinaison TV invalide.");
+  } else if (article === "autre") {
     const name = (input.custom_name || "").trim();
     if (!name) throw new Error("Article personnalisé requis.");
     custom_name = name;
@@ -77,17 +96,24 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
     supplier_price = Number(input.custom_supplier_price ?? 0);
   } else if (article in ARTICLES) {
     supplier_price = getSupplierPrice(article, dimension);
-    if (!supplier_price && article !== "complet") {
-      throw new Error("Dimension invalide pour cet article.");
-    }
-    if (article === "complet" && !supplier_price) throw new Error("Pack invalide.");
+    if (!supplier_price) throw new Error("Dimension invalide pour cet article.");
   } else {
     throw new Error("Article invalide.");
   }
-  if (!COLORS.includes(input.color as any)) throw new Error("Couleur invalide.");
+
+  // Color: not required for TV
+  let color: string | null = null;
+  if (article !== "television") {
+    if (!input.color || !COLORS.includes(input.color as any)) {
+      throw new Error("Couleur invalide.");
+    }
+    color = input.color;
+  }
+
   const assistant_gain = assistant ? computeAssistantGain(article, dimension, input.amount) : 0;
   return {
-    article, dimension, color: input.color, amount: input.amount,
+    article, dimension, color, tv_model, amount: input.amount,
+    quantity: input.quantity ?? 1,
     supplier_price, assistant_gain, custom_name,
   };
 }
@@ -126,10 +152,12 @@ export const createSale = createServerFn({ method: "POST" })
 
     const main = resolveItem(data, assistant);
     const second = data.second_item ? resolveItem(data.second_item, assistant) : null;
+    const third = data.third_item ? resolveItem(data.third_item, assistant) : null;
 
-    const total_amount = main.amount + (second?.amount ?? 0);
-    const total_supplier = main.supplier_price + (second?.supplier_price ?? 0);
-    const total_gain = main.assistant_gain + (second?.assistant_gain ?? 0);
+    const items = [main, second, third].filter(Boolean) as Array<ReturnType<typeof resolveItem>>;
+    const total_amount = items.reduce((s, it) => s + it.amount, 0);
+    const total_supplier = items.reduce((s, it) => s + it.supplier_price, 0);
+    const total_gain = items.reduce((s, it) => s + it.assistant_gain, 0);
 
     const today = new Date().toISOString().slice(0, 10);
     const walk_in = !!data.walk_in;
@@ -143,21 +171,24 @@ export const createSale = createServerFn({ method: "POST" })
     const assigned_to: string | null = walk_in ? null : (data.assigned_to ?? null);
     const is_unassigned = !walk_in && !assigned_to;
 
-    const { data: profile } = await supabase.from("profiles").select("full_name,email").eq("id", userId).maybeSingle();
+    const { data: profile } = await supabase.from("profiles")
+      .select("full_name,email").eq("id", userId).maybeSingle();
     const created_by_role = admin ? "admin" : "assistant";
     const created_by_name = admin ? "Admin" : (profile?.full_name || profile?.email || "Assistant");
 
     const insert: any = {
-      article: main.article, dimension: main.dimension, color: main.color,
-      amount: total_amount, supplier_price: total_supplier,
-      client_phone: data.client_phone, scheduled_delivery_date: scheduled,
+      article: main.article,
+      dimension: main.dimension,
+      color: main.color ?? "—",
+      tv_model: main.tv_model,
+      amount: total_amount,
+      supplier_price: total_supplier,
+      client_phone: data.client_phone,
+      scheduled_delivery_date: scheduled,
       status, week_number, created_by: userId,
-      items: main.custom_name ? { custom_name: main.custom_name } : null,
-      second_item: second ? {
-        article: second.article, dimension: second.dimension, color: second.color,
-        amount: second.amount, supplier_price: second.supplier_price,
-        assistant_gain: second.assistant_gain, custom_name: second.custom_name,
-      } : null,
+      items: main.custom_name ? { custom_name: main.custom_name, quantity: main.quantity } : null,
+      second_item: second ? toItemJson(second) : null,
+      third_item: third ? toItemJson(third) : null,
       assigned_to, is_unassigned,
       assistant_id: assistant ? userId : null,
       assistant_gain: total_gain,
@@ -177,9 +208,16 @@ export const createSale = createServerFn({ method: "POST" })
     return { id: row!.id };
   });
 
-const updateInput = z.object({
-  id: z.string().uuid(),
-}).merge(saleInput.partial());
+function toItemJson(it: ReturnType<typeof resolveItem>) {
+  return {
+    article: it.article, dimension: it.dimension, color: it.color,
+    tv_model: it.tv_model, quantity: it.quantity,
+    amount: it.amount, supplier_price: it.supplier_price,
+    assistant_gain: it.assistant_gain, custom_name: it.custom_name,
+  };
+}
+
+const updateInput = z.object({ id: z.string().uuid() }).merge(saleInput.partial());
 
 export const updateSale = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -188,31 +226,47 @@ export const updateSale = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
     const patch: any = {};
-    if (data.article !== undefined && data.color !== undefined && data.amount !== undefined) {
+    let totalAmount = 0;
+    let totalSupplier = 0;
+    if (data.article !== undefined && data.amount !== undefined) {
       const main = resolveItem({
-        article: data.article, dimension: data.dimension ?? "", color: data.color,
-        amount: data.amount, custom_name: data.custom_name ?? null,
+        article: data.article, dimension: data.dimension ?? "",
+        color: data.color ?? null,
+        amount: data.amount, tv_model: data.tv_model ?? null,
+        quantity: data.quantity ?? null,
+        custom_name: data.custom_name ?? null,
         custom_supplier_price: data.custom_supplier_price ?? null,
       }, false);
       patch.article = main.article;
       patch.dimension = main.dimension;
-      patch.color = main.color;
-      patch.amount = main.amount;
-      patch.supplier_price = main.supplier_price;
+      patch.color = main.color ?? "—";
+      patch.tv_model = main.tv_model;
+      totalAmount += main.amount;
+      totalSupplier += main.supplier_price;
     }
     if (data.second_item !== undefined) {
       if (data.second_item) {
         const s = resolveItem(data.second_item, false);
-        patch.second_item = {
-          article: s.article, dimension: s.dimension, color: s.color,
-          amount: s.amount, supplier_price: s.supplier_price,
-          assistant_gain: 0, custom_name: s.custom_name,
-        };
-        patch.amount = (patch.amount ?? data.amount ?? 0) + s.amount;
-        patch.supplier_price = (patch.supplier_price ?? 0) + s.supplier_price;
+        patch.second_item = toItemJson(s);
+        totalAmount += s.amount;
+        totalSupplier += s.supplier_price;
       } else {
         patch.second_item = null;
       }
+    }
+    if (data.third_item !== undefined) {
+      if (data.third_item) {
+        const t = resolveItem(data.third_item, false);
+        patch.third_item = toItemJson(t);
+        totalAmount += t.amount;
+        totalSupplier += t.supplier_price;
+      } else {
+        patch.third_item = null;
+      }
+    }
+    if (data.article !== undefined) {
+      patch.amount = totalAmount;
+      patch.supplier_price = totalSupplier;
     }
     if (data.client_phone !== undefined) patch.client_phone = data.client_phone;
     if (data.scheduled_delivery_date !== undefined) patch.scheduled_delivery_date = data.scheduled_delivery_date || null;
@@ -238,7 +292,6 @@ export const listSales = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const role = await resolveRole(supabase, userId);
     if (role !== "admin" && role !== "assistant") throw new Error("Non autorisé");
-    // Lazy auto-progress so users see fresh data without waiting for cron.
     const today = new Date().toISOString().slice(0, 10);
     try {
       if (role === "admin") {
@@ -287,10 +340,9 @@ export const listDeliveries = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const role = await resolveRole(supabase, userId);
     let q = supabase.from("sales")
-      .select("id,article,dimension,color,amount,client_phone,status,delivered_at,created_at,assigned_to,is_unassigned,walk_in,second_item,created_by_role,created_by_name")
+      .select("id,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,created_at,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name")
       .in("status", ["en_cours", "livre"])
       .is("deleted_at", null);
-    // Livreur: only own assignments OR unassigned (claimable). History tab uses status=livre AND assigned_to=me.
     if (role === "delivery") {
       q = q.or(`assigned_to.eq.${userId},is_unassigned.eq.true`);
     }
@@ -315,7 +367,6 @@ export const confirmDelivery = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// Livreur claims an unassigned sale (race-safe).
 export const claimDelivery = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
@@ -324,18 +375,14 @@ export const claimDelivery = createServerFn({ method: "POST" })
     const { data: row, error } = await supabase
       .from("sales")
       .update({ assigned_to: userId, is_unassigned: false })
-      .eq("id", data.id)
-      .eq("is_unassigned", true)
+      .eq("id", data.id).eq("is_unassigned", true)
       .select("id").maybeSingle();
     if (error) throw new Error(error.message);
     if (!row) throw new Error("Déjà pris en charge par un autre livreur.");
-    await logHistory(supabase, userId, {
-      entity_type: "sale", entity_id: data.id, action: "claimed",
-    });
+    await logHistory(supabase, userId, { entity_type: "sale", entity_id: data.id, action: "claimed" });
     return { ok: true };
   });
 
-// Livreur withdraws ("Je passe") — sale returns to unassigned pool.
 export const withdrawDelivery = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
@@ -344,15 +391,11 @@ export const withdrawDelivery = createServerFn({ method: "POST" })
     const { data: row, error } = await supabase
       .from("sales")
       .update({ assigned_to: null, is_unassigned: true })
-      .eq("id", data.id)
-      .eq("assigned_to", userId)
-      .neq("status", "livre")
+      .eq("id", data.id).eq("assigned_to", userId).neq("status", "livre")
       .select("id").maybeSingle();
     if (error) throw new Error(error.message);
     if (!row) throw new Error("Action impossible.");
-    await logHistory(supabase, userId, {
-      entity_type: "sale", entity_id: data.id, action: "withdrawn",
-    });
+    await logHistory(supabase, userId, { entity_type: "sale", entity_id: data.id, action: "withdrawn" });
     return { ok: true };
   });
 
@@ -374,8 +417,7 @@ export const listAvailableLivreurs = createServerFn({ method: "GET" })
       .from("sales").select("assigned_to")
       .eq("status", "en_cours").is("deleted_at", null).not("assigned_to", "is", null);
     const busyIds = new Set((busy ?? []).map((b: any) => b.assigned_to));
-    return approved
-      .filter((p: any) => !busyIds.has(p.id))
+    return approved.filter((p: any) => !busyIds.has(p.id))
       .map((p: any) => ({ id: p.id, full_name: p.full_name, email: p.email }));
   });
 
@@ -430,7 +472,7 @@ export const permanentDeleteSale = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// Generate a small receipt payload (HTML string) for the client to print/save.
+// Returns structured receipt data for the client PDF generator.
 export const generateReceipt = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
@@ -441,20 +483,44 @@ export const generateReceipt = createServerFn({ method: "POST" })
     const { data: s, error } = await supabase.from("sales").select("*").eq("id", data.id).maybeSingle();
     if (error || !s) throw new Error("Vente introuvable");
     const sanitized = sanitizeSaleForRole(s, role);
+    const items: any[] = [];
+    const mainAmt = Number(s.amount)
+      - Number(sanitized.second_item?.amount ?? 0)
+      - Number(sanitized.third_item?.amount ?? 0);
+    items.push({
+      article: sanitized.article,
+      dimension: sanitized.dimension,
+      color: sanitized.color,
+      tv_model: sanitized.tv_model,
+      quantity: (sanitized.items as any)?.quantity ?? 1,
+      amount: mainAmt > 0 ? mainAmt : Number(s.amount),
+    });
+    if (sanitized.second_item) items.push({
+      article: sanitized.second_item.article,
+      dimension: sanitized.second_item.dimension,
+      color: sanitized.second_item.color,
+      tv_model: sanitized.second_item.tv_model,
+      quantity: sanitized.second_item.quantity ?? 1,
+      amount: Number(sanitized.second_item.amount),
+    });
+    if (sanitized.third_item) items.push({
+      article: sanitized.third_item.article,
+      dimension: sanitized.third_item.dimension,
+      color: sanitized.third_item.color,
+      tv_model: sanitized.third_item.tv_model,
+      quantity: sanitized.third_item.quantity ?? 1,
+      amount: Number(sanitized.third_item.amount),
+    });
     return {
       id: s.id,
       created_at: s.created_at,
       client_phone: s.client_phone,
-      article: sanitized.article,
-      dimension: sanitized.dimension,
-      color: sanitized.color,
-      amount: Number(s.amount),
-      second_item: sanitized.second_item,
+      items,
+      total: Number(s.amount),
       walk_in: !!s.walk_in,
     };
   });
 
-// Assistant personal dashboard data.
 export const getAssistantDashboard = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) =>

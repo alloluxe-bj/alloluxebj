@@ -151,9 +151,8 @@ export const permanentDeleteAgent = createServerFn({ method: "POST" })
     await assertAdmin(supabase, userId);
     if (data.userId === userId) throw new Error("Vous ne pouvez pas vous supprimer");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.from("user_roles").delete().eq("user_id", data.userId);
-    const { error: profileErr } = await supabaseAdmin.from("profiles").delete().eq("id", data.userId);
-    if (profileErr) throw new Error(profileErr.message);
+    // FKs are CASCADE/SET NULL — deleting the auth user removes profile + roles
+    // and nulls out user references on sales/expenses/etc.
     const { error: authErr } = await supabaseAdmin.auth.admin.deleteUser(data.userId);
     if (authErr) throw new Error(authErr.message);
     await supabase.from("history").insert({
