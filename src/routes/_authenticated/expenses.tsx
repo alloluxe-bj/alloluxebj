@@ -148,7 +148,7 @@ export function Forecasts({ type }: { type: "expense" | "income" }) {
   });
   const [editing, setEditing] = useState<any | null>(null);
 
-  const confirm = useMutation({
+  const confirmMut = useMutation({
     mutationFn: (id: string) => confirmFn({ data: { id } }),
     onSuccess: () => { qc.invalidateQueries(); toast.success("Prévision confirmée"); },
     onError: (e: any) => toast.error(e.message),
@@ -191,7 +191,7 @@ export function Forecasts({ type }: { type: "expense" | "income" }) {
               {f.status === "pending" && (
                 <>
                   <Button size="sm" className="bg-status-delivered hover:bg-status-delivered/90"
-                    onClick={() => confirm.mutate(f.id)} disabled={confirm.isPending}>
+                    onClick={() => confirmMut.mutate(f.id)} disabled={confirmMut.isPending}>
                     <CheckCircle2 className="w-4 h-4 mr-1" /> Confirmer
                   </Button>
                   <Button variant="outline" size="sm" onClick={() => setEditing(f)}>
@@ -200,7 +200,7 @@ export function Forecasts({ type }: { type: "expense" | "income" }) {
                 </>
               )}
               <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10"
-                onClick={() => { if (confirm("Supprimer cette prévision ?")) del.mutate(f.id); }}>
+                onClick={() => { if (window.confirm("Supprimer cette prévision ?")) del.mutate(f.id); }}>
                 <Trash2 className="w-4 h-4" />
               </Button>
             </div>
