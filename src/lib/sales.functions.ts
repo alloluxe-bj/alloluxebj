@@ -3,8 +3,10 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
   ARTICLES, COLORS, getSupplierPrice, isoWeekNumber, computeAssistantGain,
+  getPriceLimits, formatAmount, getArticleLabel,
 } from "./config";
 import { getTvSupplierPriceServer } from "./config.server";
+
 
 type Role = "admin" | "assistant" | "delivery";
 
@@ -110,6 +112,20 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
     color = input.color;
   }
 
+  // V5 — price limits validation (skip for "autre" / catalogue libre)
+  if (article !== "autre") {
+    const limits = getPriceLimits(article, dimension, tv_model);
+    if (limits) {
+      if (input.amount < limits.min || input.amount > limits.max) {
+        throw new Error(
+          `Montant invalide pour ${getArticleLabel(article)} ${dimension}` +
+          `${tv_model ? " " + tv_model : ""} — autorisé entre ` +
+          `${formatAmount(limits.min)} et ${formatAmount(limits.max)} FCFA.`,
+        );
+      }
+    }
+  }
+
   const assistant_gain = assistant ? computeAssistantGain(article, dimension, input.amount) : 0;
   return {
     article, dimension, color, tv_model, amount: input.amount,
@@ -117,6 +133,7 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
     supplier_price, assistant_gain, custom_name,
   };
 }
+
 
 export const activateScheduled = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

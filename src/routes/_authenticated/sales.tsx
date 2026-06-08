@@ -9,10 +9,11 @@ import {
 import { listCustomArticles, createCustomArticle } from "@/lib/custom_articles.functions";
 import { getMe } from "@/lib/auth.functions";
 import {
-  ARTICLES, COLORS, STATUS_META, fmtMoney, getArticleLabel,
-  computeAssistantGain, waLink, RECEIPT_WHATSAPP_MESSAGE,
+  ARTICLES, COLORS, STATUS_META, fmtMoney, formatAmount, getArticleLabel,
+  computeAssistantGain, getGainRange, getPriceLimits, waLink, RECEIPT_WHATSAPP_MESSAGE,
   getTvModelOptions, CUSTOM_CATEGORIES, type SaleStatus,
 } from "@/lib/config";
+
 import { generateReceiptPdf } from "@/lib/receipt";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -356,11 +357,49 @@ function ItemForm({
         <Label>Montant (FCFA)</Label>
         <Input type="number" min="0" value={item.amount}
           onChange={(e) => onChange({ ...item, amount: e.target.value })} />
-        {previewGain > 0 && <p className="text-[11px] text-primary">Gain prévu: {fmtMoney(previewGain)}</p>}
+        <PriceGainHints
+          article={item.article}
+          dimension={item.dimension}
+          tvModel={item.tv_model}
+          amount={amt}
+          isAssistant={isAssistant}
+          currentGain={previewGain}
+        />
       </div>
     </div>
   );
 }
+
+function PriceGainHints({
+  article, dimension, tvModel, amount, isAssistant, currentGain,
+}: {
+  article: string; dimension: string; tvModel?: string;
+  amount: number; isAssistant: boolean; currentGain: number;
+}) {
+  if (!article || !dimension) return null;
+  const limits = getPriceLimits(article, dimension, tvModel || null);
+  const gainRange = isAssistant ? getGainRange(article, dimension) : null;
+  const outOfBounds = limits && amount > 0 && (amount < limits.min || amount > limits.max);
+  return (
+    <div className="space-y-1 mt-1">
+      {limits && (
+        <p className={`text-[11px] ${outOfBounds ? "text-destructive font-medium" : "text-muted-foreground"}`}>
+          💰 Prix autorisé: {formatAmount(limits.min)}
+          {limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA
+        </p>
+      )}
+      {isAssistant && gainRange && gainRange.max > 0 && (
+        <>
+          <p className="text-[11px] text-primary">
+            🎁 Gain min: {formatAmount(gainRange.min)} · max: {formatAmount(gainRange.max)} · actuel: <b>{formatAmount(currentGain)}</b> FCFA
+          </p>
+          <p className="text-[10px] text-muted-foreground italic">👉 Plus tu vends cher, plus tu gagnes</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 
 function CustomArticlePicker({ item, onChange, customs, isAdmin }: {
   item: ItemDraft; onChange: (it: ItemDraft) => void; customs: any[]; isAdmin: boolean;

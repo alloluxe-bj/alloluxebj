@@ -116,46 +116,146 @@ export function getArticleLabel(key: string): string {
   return ARTICLES[key]?.label ?? key;
 }
 
-// Assistant gain calculation per item.
-export function computeAssistantGain(article: string, dimension: string, amount: number): number {
-  switch (article) {
-    case "pose_tv":
-    case "pose_tv_luxueux":
-      if (amount >= 30000) return 3000;
-      if (amount >= 28000) return 2500;
-      if (amount >= 19000) return 1500;
-      return 0;
-    case "gueridon":
-    case "gueridon_luxueux":
-      if (dimension === "Rond") {
-        if (amount >= 12000) return 2000;
-        if (amount >= 10000) return 1500;
-        return 0;
-      }
-      if (amount >= 27000) return 2500;
-      if (amount >= 20000) return 2000;
-      return 0;
-    case "porte_verre":
-      if (amount >= 33000) return 3000;
-      if (amount >= 30001) return 2500;
-      if (amount >= 30000) return 2000;
-      if (amount >= 27000) return 2500;
-      if (amount >= 25000) return 2000;
-      return 0;
-    case "armoire":
-      if (dimension === "2 battants" && amount >= 70000 && amount <= 90000) return 5000;
-      if (dimension === "3 battants" && amount >= 100000 && amount <= 125000) return 10000;
-      return 0;
-    case "complet":
-      if (dimension.includes("90/60 + Porte verre 1m60")) return 7500;
-      if (dimension.includes("90/60 + Porte verre 1m20")) return 6000;
-      return 5000;
-    case "television":
-      return 0;
-    default:
-      return 0;
+// ============================================================
+// PRICE LIMITS (V5) — borne min/max obligatoire par article/dimension
+// ============================================================
+type PriceRange = { min: number; max: number };
+
+export const PRICE_LIMITS: Record<string, Record<string, PriceRange>> = {
+  pose_tv: {
+    "1m20": { min: 19000, max: 19000 },
+    "1m60": { min: 25000, max: 30000 },
+  },
+  pose_tv_luxueux: {
+    "1m20": { min: 25000, max: 25000 },
+    "1m60": { min: 30000, max: 35000 },
+  },
+  armoire: {
+    "2 battants": { min: 70000, max: 90000 },
+    "3 battants": { min: 110000, max: 125000 },
+  },
+  gueridon: {
+    "70/55": { min: 20000, max: 20000 },
+    "90/60": { min: 25000, max: 27000 },
+    "Rond":  { min: 10000, max: 12000 },
+  },
+  gueridon_luxueux: {
+    "70/55": { min: 25000, max: 25000 },
+    "90/60": { min: 30000, max: 35000 },
+  },
+  porte_verre: {
+    "1m20": { min: 25000, max: 27000 },
+    "1m60": { min: 30000, max: 33000 },
+  },
+  complet: {
+    "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20": { min: 60000, max: 66000 },
+    "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20": { min: 70000, max: 73000 },
+    "Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m60": { min: 85000, max: 90000 },
+  },
+};
+
+// TV price limits resolved by (dimension, model)
+const TV_PRICES: Record<string, Record<string, number>> = {
+  '32"': { LED: 55000, SMART: 65000 },
+  '45"': { LED: 75000, SMART: 85000 },
+  '50"': { SMART: 95000 },
+};
+
+export function getPriceLimits(
+  article: string,
+  dimension: string,
+  tvModel?: string | null,
+): PriceRange | null {
+  if (article === "television") {
+    const p = TV_PRICES[dimension]?.[tvModel || ""];
+    return p ? { min: p, max: p } : null;
   }
+  return PRICE_LIMITS[article]?.[dimension] ?? null;
 }
+
+// ============================================================
+// ASSISTANT GAINS (V5) — table linéaire par +1000 F
+// ============================================================
+// Map "<article>|<dimension>|<amount>" -> gain
+const GAIN_TABLE: Record<string, number> = {
+  // Pose TV 1m20
+  "pose_tv|1m20|19000": 1500,
+  // Pose TV 1m60
+  "pose_tv|1m60|25000": 1500,
+  "pose_tv|1m60|26000": 1500,
+  "pose_tv|1m60|27000": 2000,
+  "pose_tv|1m60|28000": 2000,
+  "pose_tv|1m60|29000": 3000,
+  "pose_tv|1m60|30000": 3000,
+  // Pose TV luxueux
+  "pose_tv_luxueux|1m20|25000": 2000,
+  "pose_tv_luxueux|1m60|35000": 2500,
+  // Guéridon 70/55
+  "gueridon|70/55|20000": 1500,
+  "gueridon_luxueux|70/55|25000": 2000,
+  // Guéridon 90/60
+  "gueridon|90/60|25000": 1500,
+  "gueridon|90/60|26000": 1500,
+  "gueridon|90/60|27000": 2000,
+  "gueridon_luxueux|90/60|35000": 2500,
+  // Guéridon rond
+  "gueridon|Rond|10000": 1500,
+  "gueridon|Rond|11000": 1500,
+  "gueridon|Rond|12000": 2000,
+  // Porte verre 1m20
+  "porte_verre|1m20|25000": 1500,
+  "porte_verre|1m20|26000": 1500,
+  "porte_verre|1m20|27000": 2000,
+  // Porte verre 1m60
+  "porte_verre|1m60|30000": 2000,
+  "porte_verre|1m60|31000": 2000,
+  "porte_verre|1m60|32000": 2500,
+  "porte_verre|1m60|33000": 3000,
+};
+
+// Pack gain = somme automatique des gains des sous-articles (valeur max)
+const PACK_GAIN: Record<string, number> = {
+  "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20": 5000, // 1500+1500+2000
+  "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20": 5500, // 1500+2000+2000
+  "Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m60": 8000, // 3000+2000+3000
+};
+
+export function computeAssistantGain(
+  article: string,
+  dimension: string,
+  amount: number,
+): number {
+  if (article === "armoire") {
+    if (dimension === "2 battants" && amount >= 70000 && amount <= 90000) return 5000;
+    if (dimension === "3 battants" && amount >= 110000 && amount <= 125000) return 10000;
+    return 0;
+  }
+  if (article === "complet") return PACK_GAIN[dimension] ?? 0;
+  if (article === "television" || article === "autre") return 0;
+  const key = `${article}|${dimension}|${Math.round(amount)}`;
+  return GAIN_TABLE[key] ?? 0;
+}
+
+// Range of possible gains for a given article+dimension (UX helper)
+export function getGainRange(article: string, dimension: string): { min: number; max: number } {
+  if (!article || !dimension) return { min: 0, max: 0 };
+  if (article === "armoire") {
+    if (dimension === "2 battants") return { min: 5000, max: 5000 };
+    if (dimension === "3 battants") return { min: 10000, max: 10000 };
+    return { min: 0, max: 0 };
+  }
+  if (article === "complet") {
+    const g = PACK_GAIN[dimension] ?? 0;
+    return { min: g, max: g };
+  }
+  const prefix = `${article}|${dimension}|`;
+  const vals = Object.entries(GAIN_TABLE)
+    .filter(([k]) => k.startsWith(prefix))
+    .map(([, v]) => v);
+  if (!vals.length) return { min: 0, max: 0 };
+  return { min: Math.min(...vals), max: Math.max(...vals) };
+}
+
 
 export const STATUS_META = {
   programmee: { label: "Programmée", emoji: "📅", className: "bg-status-scheduled text-white" },
@@ -166,9 +266,18 @@ export const STATUS_META = {
 
 export type SaleStatus = keyof typeof STATUS_META;
 
-export function fmtMoney(n: number): string {
-  return new Intl.NumberFormat("fr-FR").format(Math.round(n)) + " FCFA";
+// Format a number with French thousands separator using regular spaces
+// (avoid narrow non-breaking spaces that some fonts render as "/").
+export function formatAmount(n: number): string {
+  return new Intl.NumberFormat("fr-FR")
+    .format(Math.round(n))
+    .replace(/\u202f|\u00a0/g, " ");
 }
+
+export function fmtMoney(n: number): string {
+  return formatAmount(n) + " FCFA";
+}
+
 
 export function isoWeekNumber(date: Date): number {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
