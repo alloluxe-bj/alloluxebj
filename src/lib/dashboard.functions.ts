@@ -10,9 +10,15 @@ export const getDashboard = createServerFn({ method: "GET" })
     z.object({ range: z.enum(["7", "30", "90", "180", "365"]).default("30") }).parse(input ?? {}),
   )
   .handler(async ({ context, data }) => {
-    const { supabase } = context;
+    const { supabase, userId } = context;
+    // V5 — admin-only dashboard
+    const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
+    if (!(roles ?? []).some((r: any) => r.role === "admin")) {
+      throw new Error("Access denied");
+    }
     const days = RANGES[data.range];
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+
 
     const [{ data: sales }, { data: expenses }, oi] = await Promise.all([
       supabase.from("sales").select("status,amount,supplier_price,assistant_gain,created_at,delivered_at")
