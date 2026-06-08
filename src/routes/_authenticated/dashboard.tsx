@@ -1,8 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { getDashboard } from "@/lib/dashboard.functions";
+import { getMe } from "@/lib/auth.functions";
 import { exportLivredLast6Days } from "@/lib/export.functions";
 import { generateReportPdf } from "@/lib/receipt";
 import { Card } from "@/components/ui/card";
@@ -17,8 +18,24 @@ import {
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
+  // V5 — admin-only, zero flash for assistants/livreurs.
+  beforeLoad: async () => {
+    try {
+      const me = await getMe();
+      if (!me?.isAdmin) {
+        throw redirect({
+          to: me?.isAssistant ? "/assistant" : "/deliveries",
+        });
+      }
+    } catch (e: any) {
+      // Re-throw redirects; any other error → fall back to /app dispatcher
+      if (e?.isRedirect || e?.options) throw e;
+      throw redirect({ to: "/app" });
+    }
+  },
   component: DashboardPage,
 });
+
 
 const RANGES = [
   { v: "7", label: "7j" }, { v: "30", label: "1m" }, { v: "90", label: "3m" },
