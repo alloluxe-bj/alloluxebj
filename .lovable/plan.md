@@ -1,474 +1,179 @@
-AllôLuxe — Final Adjustments V2 (PRODUCTION READY)
+# AllôLuxe — Patch Global V5
 
-Plan d'implémentation strict, sans casser l'existant. Toutes les extensions sont additives.
-
----
-
-## 1. Export PDF direct (Point 6 derniers jours)
-
-- Remplacer window.print() par génération PDF côté client via jsPDF + autoTable
-- Téléchargement automatique (aucune preview)
-
-Nom du fichier :  
-AlloLuxe_Point_.pdf
+Mode strict : aucune fonctionnalité existante ne sera cassée. Toutes les modifications sont additives ou des corrections ciblées.
 
 ---
 
-## 2. Sales tab — Ordre des articles
+## 1. Format des montants (priorité max)
 
-Dans src/lib/config.ts :
-
-pose_tv, armoire, gueridon, television, porte_verre, complet, pose_tv_luxueux, gueridon_luxueux, autre
-
----
-
-## 3. Article Télévision (nouveau)
-
-### Configuration
-
-Dimensions :
-
-- 32"
-- 45"
-- 50"
-
-### Formulaire (sales.tsx)
-
-- Masquer champ Couleur
-- Afficher champ Modèle dynamique
-- Montant manuel
-
-### Logique
-
-- 32"/45" → LED ou SMART
-- 50" → SMART uniquement
-
-### Base de données
-
-Colonne :  
-tv_model TEXT NULL
-
-### 🔒 CONTRAINTE (FIX CRITIQUE)
-
-```sql
-ALTER TABLE sales
-ADD CONSTRAINT tv_model_check
-CHECK (
-  tv_model IS NULL OR
-  tv_model IN ('LED', 'SMART')
-);
-
-```
-
----
-
-## 4. Prix fournisseur TV (admin only)
-
-Helper serveur :
-
-- 32" → LED 50000 / SMART 55000
-- 45" → LED 75000 / SMART 80000
-- 50" → SMART 90000
-
-Invisible côté assistant/livreur.
-
----
-
-## 5. Article Autre — Catalogue intelligent
-
-### Migration
-
-Ajouter :
-
-- category TEXT (moquette|rideaux|woofer|ventilo|autre)
-
-Index unique conservé :  
-(name, dimension)
-
----
-
-### Formulaire
-
-Champs :
-
-- Nom
-- Catégorie
-- Quantité (obligatoire)
-
----
-
-### Cas dynamiques
-
-Moquette / Rideaux :
-
-- Dimension
-- Quantité
-- Montant
-
-Woofer / Ventilo / Autres :
-
-- Quantité
-- Montant
-
----
-
-### Anti-doublon
-
-Si (nom + dimension) existe :
-
-Erreur :  
-"Cet article existe déjà…"
-
----
-
-### Auto-enregistrement
-
-- Sauvegarde automatique
-- Réutilisable dans dropdown
-
----
-
-## 6. Multi-article — 3e article
-
-### Migration
-
-sales.third_item JSONB NULL
-
----
-
-### UI
-
-Bouton :  
-"+ Ajouter un 3e article"
-
----
-
-### 🔒 VALIDATION (FIX CRITIQUE)
-
-Validation serveur obligatoire :
+Créer `formatAmount()` dans `src/lib/config.ts` :
 
 ```ts
-function validateItem(item) {
-  return (
-    item &&
-    typeof item.article === 'string' &&
-    typeof item.quantity === 'number' &&
-    typeof item.amount === 'number'
-  )
+export function formatAmount(n: number) {
+  return new Intl.NumberFormat('fr-FR').format(Math.round(n));
 }
-
 ```
 
-Rejeter si invalide.
+`fmtMoney()` existant utilisera `formatAmount(n) + " FCFA"`. Aucune occurrence de `/000`. Vérification : dashboard, PDF (`receipt.ts`), inputs (sales/expenses), exports CSV, notifications.
 
 ---
 
-### Sécurité
+## 2. Sécurité des rôles (zéro flash)
 
-sanitizeSaleForRole :
+**Front** — `src/routes/_authenticated/dashboard.tsx` :
 
-- Supprimer supplier_price
-- Supprimer assistant_gain
+- `beforeLoad` appelle `getMe` ; si non-admin → `redirect({ to: '/app' })` AVANT tout rendu.
+- `/app` dispatcher déjà en place envoie livreur → `/deliveries`, assistant → `/assistant`.
 
----
+**Backend** — `src/lib/dashboard.functions.ts` :
 
-### Calculs
+- `getDashboard` jette `Error("Access denied")` si `!isAdmin` (déjà partiellement le cas, à durcir).
 
-Somme des 3 articles côté serveur.
-
----
-
-## 7. Status auto à minuit
-
-### Cron
-
-pg_cron :  
-0 0 * * *
+Résultat : un livreur connecté qui tape `/dashboard` est redirigé instantanément sans aucun rendu admin.
 
 ---
 
-### Fonction
+## 3. Limites de montants par article
 
-programmee → en_cours  
-si scheduled_delivery_date <= CURRENT_DATE
-
----
-
-### 🌍 TIMEZONE (FIX CRITIQUE)
-
-Configurer :
-
-```sql
-SET TIME ZONE 'Africa/Porto-Novo';
-
-```
-
-OU gérer dans la fonction.
-
----
-
-### Lazy check
-
-Conservé dans listSales.
-
----
-
-## 8. Prévisions (forecasts)
-
-### Table
-
-forecasts :
-
-- id
-- type (expense|income)
-- label
-- amount
-- date
-- status (pending|confirmed|rejected)
-- created_by
-- confirmed_at
-- created_at
-- deleted_at
-
----
-
-### Sécurité
-
-- RLS admin only
-- GRANT authenticated + service_role
-
----
-
-### UI
-
-- Route /forecasts OU onglets
-- Expenses / Other-income
-
----
-
-### Workflow
-
-- Créer prévision
-- Confirmer → devient réelle entrée/sortie
-- Mise à jour dashboard
-
----
-
-### Édition
-
-Admin peut modifier :
-
-- date
-- montant
-
----
-
-## 9. Notifications externes (PWA-ready)
-
-- manifest.webmanifest
-- Service Worker minimal
-
----
-
-### Règles
-
-- Désactivé en preview
-- Activé en production
-
----
-
-### Activation
-
-requestNotificationPermission()
-
----
-
-### Triggers
-
-Livreur :
-
-- nouvelle livraison
-- assignation
-
-Admin :
-
-- livraison terminée
-- rappel prévision
-
----
-
-## 10. Fix delete user
-
-### Problème
-
-FK bloquent suppression auth.users
-
----
-
-### Solution
-
-Configurer :
-
-- [profiles.id](http://profiles.id) → CASCADE
-- user_roles.user_id → CASCADE
-- sales.* → SET NULL
-- expenses.created_by → SET NULL
-- other_income.created_by → SET NULL
-- custom_articles.created_by → SET NULL
-- history.user_id → SET NULL
-- forecasts.created_by → SET NULL
-
----
-
-## 11. Facture professionnelle
-
-### Génération PDF
-
-generateReceiptPdf(sale)
-
----
-
-### Contenu
-
-Header :  
-AllôLuxe  
-+229 59 49 64 76
-
-Abomey-Calavi Carrefour Gbègnigan
-
----
-
-N° reçu :  
-ID court (8 chars) + date/heure
-
----
-
-Client :  
-Téléphone
-
----
-
-Table :
-
-Article | Dimension/Modèle | Qté | Montant
-
----
-
-Total
-
----
-
-Footer :  
-Merci pour votre confiance — AllôLuxe
-
----
-
-### WhatsApp
-
-Ouverture :
-
-wa.me/?text=...
-
----
-
-### 📱 NORMALISATION NUMÉRO (FIX CRITIQUE)
+Nouveau bloc dans `src/lib/config.ts` :
 
 ```ts
-function formatPhone(phone) {
-  return phone.replace(/\D/g, '').replace(/^0/, '229');
-}
-
+export const PRICE_LIMITS: Record<string, Record<string, {min:number;max:number}>> = { ... }
+export function getPriceLimits(article, dimension, tvModel?) { ... }
 ```
 
-Utiliser toujours :
+**Validation front** (`sales.tsx`) : message d'erreur live sous l'input montant.
+**Validation backend** (`sales.functions.ts` → `createSale`, `updateSale`) : `throw new Error("Montant hors limites pour <article>")`.
 
-wa.me/229XXXXXXXX
-
----
-
-### Fallback
-
-Bouton :  
-Télécharger facture
+Les bornes proviennent du brief (Pose TV, Armoire, Guéridon, Guéridon rond, Télévision avec model+dim, Porte verre, Complet pack, Luxueux).
 
 ---
 
-## 12. Validation finale
+## 4. Gains assistants — grille linéaire
 
-✔ No supplier_price leak  
-✔ TV sans couleur  
-✔ Catalogue sans doublon  
-✔ Validation JSON stricte  
-✔ Cron minuit exact (timezone OK)  
-✔ WhatsApp toujours fonctionnel  
-✔ Aucune régression
+Remplacer `computeAssistantGain()` dans `src/lib/config.ts` par une table linéaire par +1000 F :
+
+- **Pose TV 1m20 : 19k → 1500**
+  **Pose TV 1m60 : 25k → 1500, 26k → 1500, 27k → 2000, 28k → 2000, 29k → 3000, 30k → 3000**
+  **Pose TV 1m20 luxueux : 25k → 2000**
+  **Pose TV 1m60 luxueux : 35k → 2500**
+  **Guéridon 70/55 : 20k → 1500**
+  **Guéridon 70/55 luxueux : 25k → 2000**
+  **Guéridon 90/60 : 25k → 1500, 26k → 1500, 27k → 2000**
+  **Guéridon 90/60 luxueux : 35k → 2500**
+  **Guéridon rond : 10k → 1500, 11k → 1500, 12k → 2000**
+  **Porte verre 1m20 : 25k → 1500, 26k → 1500, 27k → 2000**
+  **Porte verre 1m60 : 30k → 2000, 31k → 2000, 32k → 2500, 33k → 3000**
+  **Armoire : 2 battants 70k–90k → 5000 fixe ; 3 battants 110k–125k → 10000 fixe**
+  **Complet (pack) : somme des gains des articles inclus (calculée à partir de la dimension du pack)**
+
+**UX** sous le champ montant dans `sales.tsx` :
+
+```
+💰 Gain min: X · Gain max: Y · Gain actuel: Z
+👉 Plus tu vends cher, plus tu gagnes
+```
+
+---
+
+## 5. Dashboards modernes (additif)
+
+- **Admin dashboard.tsx** : graphique ventes 7j (recharts AreaChart, déjà dispo), total semaine, top 3 assistants. Server fn `getWeeklyStats()`.
+- **Assistant.tsx** : graph gains par jour 7j, total semaine, progression. Server fn `getMyWeeklyGains()`.
+
+---
+
+## 6. Notifications in-app
+
+`notify.ts` est déjà en place. Ajouter triggers :
+
+- vente enregistrée (toast + son `info`)
+- objectif atteint (gain quotidien ≥ X) — toast `completed`
+- top vendeur du jour — affichage sur assistant.tsx
+
+---
+
+## 7. Notifications hors-app (FCM)
+
+**Décision** : structure prête (`public/sw.js` + manifest), mais l'activation FCM nécessite :
+
+- secret `FCM_SERVER_KEY` (le user doit le fournir depuis Firebase Console)
+- table `device_tokens` (user_id, token, platform)
+- server route `/api/public/hooks/fcm-send`
+
+Je prépare le squelette mais ne déclencherai l'envoi réel qu'après que le user fournisse `FCM_SERVER_KEY`. En attendant : in-app notifications via Supabase Realtime restent fonctionnelles.
+
+---
+
+## 8. Reçu premium
+
+`src/lib/receipt.ts` : ajouter
+
+- tampon "PAYÉ" (texte rouge tourné -20° en filigrane)
+- ligne signature "Le gérant — AllôLuxe"
+
+---
+
+## 9. PDF fix débordement
+
+`receipt.ts` : `autoTable` avec `styles: { overflow: 'linebreak', cellWidth: 'wrap' }` et largeurs explicites pour éviter le débordement des longues dimensions (ex. "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20").
+
+---
+
+## 10. Corbeille (soft delete)
+
+Déjà en place (`deleted_at` sur sales/expenses/other_income/custom_articles). Vérifier que la route `/trash` filtre `deleted_at IS NOT NULL` et permet la restauration (admin only).
+
+---
+
+## 11. Export hebdo lundi→dimanche
+
+`export.functions.ts` : ajouter `exportCurrentWeek()` calculant le lundi 00:00 → dimanche 23:59 en `Africa/Porto-Novo`. Bouton dans dashboard.
+
+---
+
+## 12. Onglet Équipe
+
+Nouvelle route `/_authenticated/team.tsx` (admin only) :
+
+- liste assistants avec stats : ventes semaine, gains semaine, top vendeur badge 🥇🥈🥉
+- server fn `getTeamStats()`
+
+Lien dans la nav admin (route.tsx).
 
 ---
 
 ## Fichiers touchés
 
-### Migrations
+**Config & logique**
 
-- [sales.tv](http://sales.tv)_model
-- sales.third_item
-- custom_articles.category
-- forecasts (nouvelle table)
-- FK cascade/set null
-- contrainte tv_model
-- timezone cron
+- `src/lib/config.ts` — `formatAmount`, `PRICE_LIMITS`, `getPriceLimits`, nouveau `computeAssistantGain` linéaire
+- `src/lib/sales.functions.ts` — validation montant serveur
+- `src/lib/dashboard.functions.ts` — durcir admin guard, ajouter `getWeeklyStats`
+- `src/lib/team.functions.ts` (NEW) — stats équipe
+- `src/lib/receipt.ts` — tampon PAYÉ, signature, fix overflow
+- `src/lib/export.functions.ts` — export hebdo
+- `src/lib/notify.ts` — triggers vente/objectif
 
----
+**Routes**
 
-### Code
+- `src/routes/_authenticated/dashboard.tsx` — `beforeLoad` admin guard, graph semaine
+- `src/routes/_authenticated/sales.tsx` — UX gain min/max/live, validation
+- `src/routes/_authenticated/assistant.tsx` — graph gains, badges
+- `src/routes/_authenticated/team.tsx` (NEW)
+- `src/routes/_authenticated/route.tsx` — lien Équipe (admin)
 
-- config.ts
-- config.server.ts
-- sales.functions.ts
-- custom_articles.functions.ts
-- forecasts.functions.ts (NEW)
-- auth.functions.ts
-- receipt.ts (NEW)
-- export.functions.ts
+**Pas de migration DB requise** pour cette phase (FCM différé en attente de `FCM_SERVER_KEY`).
 
 ---
 
-### Routes
+## Hors scope explicite (à confirmer)
 
-- sales.tsx
-- expenses.tsx
-- other-income.tsx
-- dashboard.tsx
-- route.tsx
-- __root.tsx
+- **FCM push notifications réelles** : nécessitent que tu actives Firebase Cloud Messaging et me fournisses la clé serveur. Je préviens dès que tu veux activer.
+- **Aucune migration DB cette phase** sauf si tu confirmes vouloir la table `device_tokens` maintenant.
 
 ---
 
-### Public
+## Question avant exécution
 
-- manifest.webmanifest
-- sw.js
-
----
-
-### Package
-
-- jspdf
-- jspdf-autotable
-
----
-
-## Risques connus (acceptés)
-
-- WhatsApp ne peut pas attacher automatiquement le PDF
-- FCM non encore implémenté (structure prête)
-- Service Worker désactivé en preview
-
----
-
-## RESULTAT FINAL
-
-- Système stable
-- Données sécurisées
-- UX propre
-- Logique métier verrouillée
-- Produit prêt à être exploité commercialement
+Veux-tu que je commence directement par les **3 points critiques** (1. format montants, 2. sécurité rôles, 3. limites + gains linéaires) puis qu'on traite le reste dans une 2e passe ? Ça limite le risque de régression sur un patch aussi large.
