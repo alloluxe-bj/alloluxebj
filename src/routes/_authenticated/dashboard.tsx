@@ -144,15 +144,15 @@ function DashboardPage() {
             <AreaChart data={chart?.days ?? []}>
               <defs>
                 <linearGradient id="gProfit" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="hsl(var(--profit))" stopOpacity={0.4} />
-                  <stop offset="100%" stopColor="hsl(var(--profit))" stopOpacity={0} />
+                  <stop offset="0%" stopColor="var(--profit)" stopOpacity={0.4} />
+                  <stop offset="100%" stopColor="var(--profit)" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
               <XAxis dataKey="label" fontSize={11} />
               <YAxis fontSize={11} width={50} tickFormatter={(v) => `${Math.round(v/1000)}k`} />
               <ReTooltip formatter={(v: any) => fmtMoney(Number(v))} labelClassName="text-xs" />
-              <Area type="monotone" dataKey="profit" stroke="hsl(var(--profit))" fill="url(#gProfit)" strokeWidth={2} />
+              <Area type="monotone" dataKey="profit" stroke="var(--profit)" fill="url(#gProfit)" strokeWidth={2} />
             </AreaChart>
           </ResponsiveContainer>
         </div>
