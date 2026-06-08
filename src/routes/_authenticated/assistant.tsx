@@ -4,11 +4,15 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { getMe } from "@/lib/auth.functions";
 import { getAssistantDashboard } from "@/lib/sales.functions";
+import { getAssistantWeeklyChart } from "@/lib/team.functions";
 import { Card } from "@/components/ui/card";
 import { fmtMoney } from "@/lib/config";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ShoppingCart, CheckCircle2, XCircle, Wallet, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  Area, AreaChart, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis, CartesianGrid,
+} from "recharts";
 
 export const Route = createFileRoute("/_authenticated/assistant")({
   component: AssistantDashboard,
@@ -23,11 +27,16 @@ function AssistantDashboard() {
   const [range, setRange] = useState<"7" | "30" | "90" | "180" | "365">("30");
   const meFn = useServerFn(getMe);
   const dashFn = useServerFn(getAssistantDashboard);
+  const chartFn = useServerFn(getAssistantWeeklyChart);
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => meFn() });
   const { data } = useQuery({
     queryKey: ["assistant-dashboard", range],
     queryFn: () => dashFn({ data: { range } }),
     enabled: !!me?.isAssistant,
+  });
+  const { data: chart } = useQuery({
+    queryKey: ["assistant-week-chart"], queryFn: () => chartFn(),
+    enabled: !!me?.isAssistant, staleTime: 60_000,
   });
 
   if (me && !me.isAssistant) return <Navigate to="/app" replace />;
@@ -60,6 +69,33 @@ function AssistantDashboard() {
           cls={(data?.weekly_total ?? 0) >= 0 ? "bg-profit/10 text-profit" : "bg-loss/10 text-loss"}
           valueCls={(data?.weekly_total ?? 0) >= 0 ? "text-profit" : "text-loss"} />
       </div>
+
+      <Card className="p-5 rounded-2xl">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-semibold">📊 Mes gains — 7 derniers jours</h3>
+          <span className="text-sm font-bold text-profit">{fmtMoney(chart?.week_gains ?? 0)}</span>
+        </div>
+        <div className="h-44">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={chart?.days ?? []}>
+              <defs>
+                <linearGradient id="gAGain" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="hsl(var(--profit))" stopOpacity={0.4} />
+                  <stop offset="100%" stopColor="hsl(var(--profit))" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
+              <XAxis dataKey="label" fontSize={11} />
+              <YAxis fontSize={11} width={50} tickFormatter={(v) => `${Math.round(v/1000)}k`} />
+              <ReTooltip formatter={(v: any) => fmtMoney(Number(v))} />
+              <Area type="monotone" dataKey="gains" stroke="hsl(var(--profit))" fill="url(#gAGain)" strokeWidth={2} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+        <p className="text-xs text-muted-foreground mt-2 text-center">
+          👉 Plus tu vends cher, plus tu gagnes
+        </p>
+      </Card>
     </div>
   );
 }

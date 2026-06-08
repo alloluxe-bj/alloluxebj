@@ -6,8 +6,8 @@ import { getMe } from "@/lib/auth.functions";
 import { activateScheduled } from "@/lib/sales.functions";
 import { notify, requestNotificationPermission } from "@/lib/notify";
 import {
-  LayoutDashboard, ShoppingBag, Truck, Wallet, Users, History, LogOut, Trash2,
-  PiggyBank, UserCog,
+  LayoutDashboard, ShoppingBag, Truck, Wallet, History, LogOut, Trash2,
+  PiggyBank, UserCog, Trophy,
 } from "lucide-react";
 import { useEffect } from "react";
 
@@ -118,7 +118,8 @@ function AuthLayout() {
         { to: "/deliveries", label: "Livr.", icon: Truck },
         { to: "/expenses", label: "Dépenses", icon: Wallet },
         { to: "/other-income", label: "Entrées", icon: PiggyBank },
-        { to: "/agents", label: "Équipe", icon: UserCog },
+        { to: "/agents", label: "Agents", icon: UserCog },
+        { to: "/team", label: "Équipe", icon: Trophy },
         { to: "/trash", label: "Corb.", icon: Trash2 },
       ]
     : isAssistant
