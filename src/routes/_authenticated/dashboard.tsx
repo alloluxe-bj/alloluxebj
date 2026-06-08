@@ -1,9 +1,10 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { getDashboard } from "@/lib/dashboard.functions";
 import { getMe } from "@/lib/auth.functions";
+import { getAdminWeeklyChart } from "@/lib/team.functions";
 import { exportLivredLast6Days } from "@/lib/export.functions";
 import { generateReportPdf } from "@/lib/receipt";
 import { Card } from "@/components/ui/card";
@@ -13,9 +14,12 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
   ShoppingCart, CheckCircle2, XCircle, TrendingUp, TrendingDown, Wallet, PiggyBank,
-  FileDown, FileText,
+  FileDown, FileText, Trophy,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  Area, AreaChart, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis, CartesianGrid,
+} from "recharts";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   // V5 — admin-only, zero flash for assistants/livreurs.
@@ -50,6 +54,10 @@ function DashboardPage() {
     queryKey: ["dashboard", range],
     queryFn: () => fn({ data: { range } }),
     staleTime: 30_000,
+  });
+  const chartFn = useServerFn(getAdminWeeklyChart);
+  const { data: chart } = useQuery({
+    queryKey: ["admin-week-chart"], queryFn: () => chartFn(), staleTime: 60_000,
   });
 
   const savings = data?.savings ?? 0;
@@ -125,6 +133,53 @@ function DashboardPage() {
           gradient={savingsPositive ? "bg-gradient-to-br from-card to-profit/5" : "bg-gradient-to-br from-card to-loss/5"}
           valueClass={savingsPositive ? "text-profit" : "text-loss"} />
       </div>
+
+      <Card className="p-5 rounded-2xl">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-semibold">📈 Bénéfices — 7 derniers jours</h3>
+          <span className="text-sm font-bold text-profit">{fmtMoney(chart?.week_total ?? 0)}</span>
+        </div>
+        <div className="h-48">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={chart?.days ?? []}>
+              <defs>
+                <linearGradient id="gProfit" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--profit)" stopOpacity={0.4} />
+                  <stop offset="100%" stopColor="var(--profit)" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
+              <XAxis dataKey="label" fontSize={11} />
+              <YAxis fontSize={11} width={50} tickFormatter={(v) => `${Math.round(v/1000)}k`} />
+              <ReTooltip formatter={(v: any) => fmtMoney(Number(v))} labelClassName="text-xs" />
+              <Area type="monotone" dataKey="profit" stroke="var(--profit)" fill="url(#gProfit)" strokeWidth={2} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </Card>
+
+      <Card className="p-5 rounded-2xl">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-semibold flex items-center gap-2"><Trophy className="w-4 h-4 text-yellow-500" /> Top 3 assistants (semaine)</h3>
+          <Link to="/team" className="text-xs text-primary hover:underline">Voir équipe →</Link>
+        </div>
+        {(chart?.top ?? []).length === 0 ? (
+          <p className="text-sm text-muted-foreground">Aucune vente livrée cette semaine.</p>
+        ) : (
+          <div className="space-y-2">
+            {(chart?.top ?? []).map((t: any, i: number) => (
+              <div key={t.id} className="flex items-center justify-between p-2 rounded-lg bg-muted/40">
+                <div className="flex items-center gap-2">
+                  <span className="text-xl">{["🥇", "🥈", "🥉"][i]}</span>
+                  <span className="font-medium text-sm">{t.full_name}</span>
+                  <span className="text-xs text-muted-foreground">· {t.ventes} vente(s)</span>
+                </div>
+                <span className="font-bold text-profit text-sm">{fmtMoney(t.gains)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
 
       <Card className="p-5 rounded-2xl">
         <h3 className="font-semibold mb-1">Export — ventes livrées (6 derniers jours)</h3>

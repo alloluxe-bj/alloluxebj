@@ -58,7 +58,7 @@ export function generateReceiptPdf(r: ReceiptData) {
   doc.text(`Client: ${r.client_phone}`, 15, 47);
   if (r.walk_in) doc.text("Retrait boutique", pageW - 15, 47, { align: "right" });
 
-  // Items table
+  // Items table (overflow-safe for long pack descriptions)
   autoTable(doc, {
     startY: 53,
     head: [["Article", "Qté", "Montant"]],
@@ -66,20 +66,44 @@ export function generateReceiptPdf(r: ReceiptData) {
     foot: [["", "Total", fmtMoney(r.total)]],
     headStyles: { fillColor: [40, 60, 130], textColor: 255, fontStyle: "bold", fontSize: 10 },
     footStyles: { fillColor: [240, 240, 250], textColor: 30, fontStyle: "bold", fontSize: 11 },
-    bodyStyles: { fontSize: 10 },
-    columnStyles: { 1: { halign: "center", cellWidth: 15 }, 2: { halign: "right", cellWidth: 32 } },
+    bodyStyles: { fontSize: 9, overflow: "linebreak", cellWidth: "wrap" },
+    columnStyles: {
+      0: { cellWidth: "auto" },
+      1: { halign: "center", cellWidth: 14 },
+      2: { halign: "right", cellWidth: 30 },
+    },
     margin: { left: 15, right: 15 },
+    tableWidth: "auto",
   });
 
-  // Footer
   const finalY = (doc as any).lastAutoTable?.finalY ?? 100;
+
+  // "PAYÉ" stamp — rotated red watermark
+  doc.saveGraphicsState();
+  doc.setTextColor(220, 38, 38);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(36);
+  (doc as any).setGState(new (doc as any).GState({ opacity: 0.25 }));
+  doc.text("PAYÉ", pageW - 35, finalY + 25, { angle: -20, align: "center" });
+  (doc as any).setGState(new (doc as any).GState({ opacity: 1 }));
+  doc.restoreGraphicsState();
+
+  // Signature line
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(60, 60, 60);
+  doc.setDrawColor(120, 120, 120);
+  doc.line(15, finalY + 30, 70, finalY + 30);
+  doc.text("Le gérant — AllôLuxe", 15, finalY + 35);
+
+  // Footer
   doc.setFontSize(9);
   doc.setTextColor(120, 120, 120);
   doc.setFont("helvetica", "italic");
   doc.text(
     "Merci pour votre confiance — AllôLuxe",
     pageW / 2,
-    finalY + 15,
+    finalY + 48,
     { align: "center" },
   );
 
@@ -119,8 +143,17 @@ export function generateReportPdf(rows: Array<{
     foot: [["", "", "", "", "Total bénéfices", fmtMoney(totalProfit)]],
     headStyles: { fillColor: [40, 60, 130], textColor: 255, fontStyle: "bold" },
     footStyles: { fillColor: [240, 240, 250], textColor: 30, fontStyle: "bold" },
-    bodyStyles: { fontSize: 9 },
+    bodyStyles: { fontSize: 9, overflow: "linebreak", cellWidth: "wrap" },
+    columnStyles: {
+      0: { cellWidth: 32 },
+      1: { cellWidth: 38 },
+      2: { cellWidth: 24 },
+      3: { cellWidth: 36 },
+      4: { halign: "right", cellWidth: 28 },
+      5: { halign: "right", cellWidth: 28 },
+    },
     margin: { left: 12, right: 12 },
+    tableWidth: "auto",
   });
 
   const today = new Date().toISOString().slice(0, 10);
