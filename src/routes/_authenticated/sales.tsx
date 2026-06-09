@@ -143,7 +143,8 @@ function SalesPage() {
       <div className="space-y-3">
         {filtered.map((s: any) => {
           const meta = STATUS_META[s.status as SaleStatus];
-          const profit = s.status === "livre" && s.supplier_price != null
+          const isDelivered = s.status === "livre" || s.status === "picked_up";
+          const profit = isDelivered && s.supplier_price != null
             ? Number(s.amount) - Number(s.supplier_price) - Number(s.assistant_gain || 0)
             : 0;
           return (
@@ -202,7 +203,7 @@ function SalesPage() {
                   {isAdmin && s.supplier_price != null && (
                     <div className="text-xs text-muted-foreground">Achat: {fmtMoney(Number(s.supplier_price))}</div>
                   )}
-                  {isAdmin && s.status === "livre" && (
+                  {isAdmin && isDelivered && (
                     <div className="text-xs text-profit font-medium mt-1">+{fmtMoney(profit)}</div>
                   )}
                 </div>
