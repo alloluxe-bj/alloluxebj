@@ -209,6 +209,39 @@ export type Database = {
         }
         Relationships: []
       }
+      push_subscriptions: {
+        Row: {
+          auth: string
+          created_at: string
+          endpoint: string
+          id: string
+          last_used_at: string | null
+          p256dh: string
+          user_agent: string | null
+          user_id: string
+        }
+        Insert: {
+          auth: string
+          created_at?: string
+          endpoint: string
+          id?: string
+          last_used_at?: string | null
+          p256dh: string
+          user_agent?: string | null
+          user_id: string
+        }
+        Update: {
+          auth?: string
+          created_at?: string
+          endpoint?: string
+          id?: string
+          last_used_at?: string | null
+          p256dh?: string
+          user_agent?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       sales: {
         Row: {
           amount: number
@@ -228,7 +261,14 @@ export type Database = {
           delivered_by: string | null
           dimension: string
           id: string
+          is_pickup: boolean
           is_unassigned: boolean
+          issue_price_announced: number | null
+          issue_price_client: number | null
+          issue_price_final: number | null
+          issue_reason: string | null
+          issue_reported_at: string | null
+          issue_reported_by: string | null
           items: Json | null
           scheduled_delivery_date: string | null
           second_item: Json | null
@@ -257,7 +297,14 @@ export type Database = {
           delivered_by?: string | null
           dimension: string
           id?: string
+          is_pickup?: boolean
           is_unassigned?: boolean
+          issue_price_announced?: number | null
+          issue_price_client?: number | null
+          issue_price_final?: number | null
+          issue_reason?: string | null
+          issue_reported_at?: string | null
+          issue_reported_by?: string | null
           items?: Json | null
           scheduled_delivery_date?: string | null
           second_item?: Json | null
@@ -286,7 +333,14 @@ export type Database = {
           delivered_by?: string | null
           dimension?: string
           id?: string
+          is_pickup?: boolean
           is_unassigned?: boolean
+          issue_price_announced?: number | null
+          issue_price_client?: number | null
+          issue_price_final?: number | null
+          issue_reason?: string | null
+          issue_reported_at?: string | null
+          issue_reported_by?: string | null
           items?: Json | null
           scheduled_delivery_date?: string | null
           second_item?: Json | null
@@ -332,9 +386,18 @@ export type Database = {
       }
     }
     Enums: {
-      app_role: "admin" | "delivery" | "assistant"
+      app_role: "admin" | "delivery" | "assistant" | "supplier"
       profile_status: "pending" | "approved" | "rejected"
-      sale_status: "programmee" | "en_cours" | "livre" | "annule"
+      sale_status:
+        | "programmee"
+        | "en_cours"
+        | "livre"
+        | "annule"
+        | "discussion_delivery"
+        | "issue_reported"
+        | "in_delivery"
+        | "ready_for_pickup"
+        | "picked_up"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -462,9 +525,19 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "delivery", "assistant"],
+      app_role: ["admin", "delivery", "assistant", "supplier"],
       profile_status: ["pending", "approved", "rejected"],
-      sale_status: ["programmee", "en_cours", "livre", "annule"],
+      sale_status: [
+        "programmee",
+        "en_cours",
+        "livre",
+        "annule",
+        "discussion_delivery",
+        "issue_reported",
+        "in_delivery",
+        "ready_for_pickup",
+        "picked_up",
+      ],
     },
   },
 } as const

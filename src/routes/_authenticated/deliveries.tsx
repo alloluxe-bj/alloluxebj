@@ -3,14 +3,17 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import {
-  listDeliveries, confirmDelivery, claimDelivery, withdrawDelivery,
+  listDeliveries, confirmDelivery, claimDelivery, withdrawDelivery, reportDeliveryIssue,
 } from "@/lib/sales.functions";
 import { getMe } from "@/lib/auth.functions";
-import { STATUS_META, fmtMoney, getArticleLabel, waLink, type SaleStatus } from "@/lib/config";
+import {
+  STATUS_META, fmtMoney, getArticleLabel, waLink, ISSUE_REASON_LABELS, type SaleStatus,
+} from "@/lib/config";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Check, MessageCircle, HandHeart, Undo2 } from "lucide-react";
+import { Check, MessageCircle, HandHeart, Undo2, AlertTriangle } from "lucide-react";
+import { IssueReportDialog } from "@/components/IssueReportDialog";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/deliveries")({
@@ -29,14 +32,24 @@ function DeliveriesPage() {
     queryKey: ["deliveries"], queryFn: () => fn(), staleTime: 30_000,
   });
   const [tab, setTab] = useState<"en_cours" | "livre">("en_cours");
+  const [issueFor, setIssueFor] = useState<string | null>(null);
+  const reportFn = useServerFn(reportDeliveryIssue);
 
   const isDelivery = !!me?.isDelivery;
   const myId = me?.userId;
 
+  // "En cours" = active delivery flow ; "Livré" = finalized
+  const inProgressStatuses = ["en_cours", "discussion_delivery", "in_delivery", "issue_reported"];
   const filtered = useMemo(() => items.filter((s: any) => {
-    if (s.status !== tab) return false;
-    if (isDelivery && tab === "livre") return s.assigned_to === myId; // history scope
-    return true;
+    if (tab === "en_cours") {
+      return inProgressStatuses.includes(s.status);
+    }
+    if (tab === "livre") {
+      if (s.status !== "livre") return false;
+      if (isDelivery) return s.assigned_to === myId;
+      return true;
+    }
+    return false;
   }), [items, tab, isDelivery, myId]);
 
   const m = useMutation({
@@ -52,6 +65,20 @@ function DeliveriesPage() {
   const w = useMutation({
     mutationFn: (id: string) => withdraw({ data: { id } }),
     onSuccess: () => { qc.invalidateQueries(); toast.success("Livraison remise dans le pool"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const report = useMutation({
+    mutationFn: (vars: { id: string; reason: any; prices?: any }) =>
+      reportFn({ data: {
+        id: vars.id, reason: vars.reason,
+        price_announced: vars.prices?.price_announced,
+        price_client: vars.prices?.price_client,
+        price_final: vars.prices?.price_final,
+      } }),
+    onSuccess: () => {
+      qc.invalidateQueries(); setIssueFor(null);
+      toast.success("Problème signalé à l'équipe");
+    },
     onError: (e: any) => toast.error(e.message),
   });
 
@@ -73,15 +100,16 @@ function DeliveriesPage() {
         {filtered.map((s: any) => {
           const meta = STATUS_META[s.status as SaleStatus];
           const isMine = s.assigned_to === myId;
+          const canAct = inProgressStatuses.includes(s.status) && s.status !== "issue_reported";
           return (
             <Card key={s.id} className="p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${meta.className}`}>
-                      {meta.emoji} {meta.label}
+                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${meta?.className ?? ""}`}>
+                      {meta?.emoji} {meta?.label}
                     </span>
-                    {s.is_unassigned && (
+                    {s.is_unassigned && canAct && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-status-progress/20 text-status-progress-foreground">
                         À prendre
                       </span>
@@ -103,29 +131,50 @@ function DeliveriesPage() {
                       <MessageCircle className="w-3.5 h-3.5" /> {s.client_phone}
                     </a>
                   </div>
+                  {s.status === "issue_reported" && s.issue_reason && (
+                    <div className="mt-2 text-xs bg-status-cancelled/10 text-status-cancelled rounded-lg p-2">
+                      <div className="font-semibold flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3" /> {ISSUE_REASON_LABELS[s.issue_reason as keyof typeof ISSUE_REASON_LABELS] ?? s.issue_reason}
+                      </div>
+                      {s.issue_reason === "price_disagreement" && (
+                        <div className="mt-1 space-y-0.5">
+                          {s.issue_price_announced != null && <div>Prix annoncé: <b>{fmtMoney(Number(s.issue_price_announced))}</b></div>}
+                          {s.issue_price_client != null && <div>Prix client: <b>{fmtMoney(Number(s.issue_price_client))}</b></div>}
+                          {s.issue_price_final != null && <div>Prix final souhaité: <b>{fmtMoney(Number(s.issue_price_final))}</b></div>}
+                        </div>
+                      )}
+                      <div className="mt-1 italic">En attente de relance par l'équipe.</div>
+                    </div>
+                  )}
                 </div>
                 <div className="text-right font-bold text-lg">{fmtMoney(Number(s.amount))}</div>
               </div>
 
-              {s.status === "en_cours" && s.is_unassigned && (
+              {canAct && s.is_unassigned && (
                 <Button className="mt-3 w-full bg-primary hover:bg-primary/90 rounded-xl"
                   onClick={() => c.mutate(s.id)} disabled={c.isPending}>
                   <HandHeart className="w-4 h-4 mr-1" /> Je gère cette livraison
                 </Button>
               )}
-              {s.status === "en_cours" && !s.is_unassigned && isMine && (
-                <div className="flex gap-2 mt-3">
-                  <Button className="flex-1 bg-status-delivered hover:bg-status-delivered/90 rounded-xl"
-                    onClick={() => m.mutate(s.id)} disabled={m.isPending}>
-                    <Check className="w-4 h-4 mr-1" /> Confirmer
-                  </Button>
-                  <Button variant="outline" className="rounded-xl"
-                    onClick={() => w.mutate(s.id)} disabled={w.isPending}>
-                    <Undo2 className="w-4 h-4 mr-1" /> Je passe
+              {canAct && !s.is_unassigned && isMine && (
+                <div className="space-y-2 mt-3">
+                  <div className="flex gap-2">
+                    <Button className="flex-1 bg-status-delivered hover:bg-status-delivered/90 rounded-xl"
+                      onClick={() => m.mutate(s.id)} disabled={m.isPending}>
+                      <Check className="w-4 h-4 mr-1" /> Confirmer
+                    </Button>
+                    <Button variant="outline" className="rounded-xl"
+                      onClick={() => w.mutate(s.id)} disabled={w.isPending}>
+                      <Undo2 className="w-4 h-4 mr-1" /> Je passe
+                    </Button>
+                  </div>
+                  <Button variant="outline" className="w-full rounded-xl border-status-cancelled/40 text-status-cancelled hover:bg-status-cancelled/10"
+                    onClick={() => setIssueFor(s.id)}>
+                    <AlertTriangle className="w-4 h-4 mr-1" /> Signaler un problème
                   </Button>
                 </div>
               )}
-              {s.status === "en_cours" && !s.is_unassigned && !isMine && !isDelivery && (
+              {canAct && !s.is_unassigned && !isMine && !isDelivery && (
                 <Button className="mt-3 w-full bg-status-delivered hover:bg-status-delivered/90 rounded-xl"
                   onClick={() => m.mutate(s.id)} disabled={m.isPending}>
                   <Check className="w-4 h-4 mr-1" /> Confirmer la livraison
@@ -141,6 +190,25 @@ function DeliveriesPage() {
         })}
         {filtered.length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune livraison.</p>}
       </div>
+
+      <IssueReportDialog
+        open={!!issueFor}
+        onOpenChange={(v) => !v && setIssueFor(null)}
+        submitting={report.isPending}
+        onSubmit={(payload) => {
+          if (!issueFor) return;
+          report.mutate({
+            id: issueFor,
+            reason: payload.reason,
+            prices: payload.reason === "price_disagreement" ? {
+              price_announced: payload.price_announced,
+              price_client: payload.price_client,
+              price_final: payload.price_final,
+            } : undefined,
+          });
+        }}
+      />
     </div>
   );
 }
+

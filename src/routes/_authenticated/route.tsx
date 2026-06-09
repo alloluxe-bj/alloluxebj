@@ -5,9 +5,10 @@ import { useServerFn } from "@tanstack/react-start";
 import { getMe } from "@/lib/auth.functions";
 import { activateScheduled } from "@/lib/sales.functions";
 import { notify, requestNotificationPermission } from "@/lib/notify";
+import { enablePush } from "@/lib/push-client";
 import {
   LayoutDashboard, ShoppingBag, Truck, Wallet, History, LogOut, Trash2,
-  PiggyBank, UserCog, Trophy,
+  PiggyBank, UserCog, Trophy, Store,
 } from "lucide-react";
 import { useEffect } from "react";
 
@@ -42,8 +43,13 @@ function AuthLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.isAdmin]);
 
-  // Ask once for browser notification permission.
-  useEffect(() => { requestNotificationPermission(); }, []);
+  // Ask once for browser notification permission + register Web Push.
+  useEffect(() => {
+    requestNotificationPermission();
+    // Defer slightly to avoid blocking initial paint
+    const t = setTimeout(() => { enablePush().catch(() => {}); }, 1500);
+    return () => clearTimeout(t);
+  }, []);
 
   // Realtime: notify the right user on sale insert / delivery.
   useEffect(() => {
@@ -111,11 +117,13 @@ function AuthLayout() {
 
   const isAdmin = me.isAdmin;
   const isAssistant = me.isAssistant;
+  const isSupplier = (me as any).isSupplier;
   const navItems = isAdmin
     ? [
         { to: "/dashboard", label: "Tableau", icon: LayoutDashboard },
         { to: "/sales", label: "Ventes", icon: ShoppingBag },
         { to: "/deliveries", label: "Livr.", icon: Truck },
+        { to: "/pickups", label: "Retraits", icon: Store },
         { to: "/expenses", label: "Dépenses", icon: Wallet },
         { to: "/other-income", label: "Entrées", icon: PiggyBank },
         { to: "/agents", label: "Agents", icon: UserCog },
@@ -127,9 +135,14 @@ function AuthLayout() {
         { to: "/assistant", label: "Tableau", icon: LayoutDashboard },
         { to: "/sales", label: "Ventes", icon: ShoppingBag },
       ]
+    : isSupplier
+    ? [{ to: "/pickups", label: "Retraits", icon: Store }]
     : [{ to: "/deliveries", label: "Livraisons", icon: Truck }];
 
-  const roleLabel = isAdmin ? "Administrateur" : isAssistant ? "Assistant" : "Livreur";
+  const roleLabel = isAdmin ? "Administrateur"
+    : isAssistant ? "Assistant"
+    : isSupplier ? "Fournisseur"
+    : "Livreur";
 
   return (
     <div className="min-h-screen flex flex-col pb-24 bg-gradient-to-b from-background to-secondary/30">

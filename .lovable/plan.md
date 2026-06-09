@@ -1,179 +1,139 @@
-# AllôLuxe — Patch Global V5
+# Phase 3 — Notifications Web Push + Workflow Livraison + Fournisseur
 
-Mode strict : aucune fonctionnalité existante ne sera cassée. Toutes les modifications sont additives ou des corrections ciblées.
+Strict mode: additif, zéro régression sur l'existant.
 
----
+## 1. Notifications hors-app (Web Push natif, sans Firebase)
 
-## 1. Format des montants (priorité max)
+**Stack** : VAPID + Web Push API + Service Worker (déjà présent `firebase-messaging-sw.js`, sera remplacé par `sw-push.js` neutre).
 
-Créer `formatAmount()` dans `src/lib/config.ts` :
+**Migration DB** — table `push_subscriptions`:
+- `id uuid pk`, `user_id uuid → auth.users`, `endpoint text unique`, `p256dh text`, `auth text`, `created_at timestamptz`
+- RLS: user gère ses propres subs, service_role full
 
-```ts
-export function formatAmount(n: number) {
-  return new Intl.NumberFormat('fr-FR').format(Math.round(n));
-}
-```
+**Secrets auto-générés** : `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` + `VAPID_SUBJECT` (mailto).
+→ Je génère localement avec `web-push generate-vapid-keys`, j'ajoute via `secrets--add_secret` (pas d'action user).
 
-`fmtMoney()` existant utilisera `formatAmount(n) + " FCFA"`. Aucune occurrence de `/000`. Vérification : dashboard, PDF (`receipt.ts`), inputs (sales/expenses), exports CSV, notifications.
+**Backend**:
+- `src/lib/push.server.ts` : helper `sendWebPush(userId, payload)` utilisant `web-push` npm
+- Server fn `subscribeToPush({endpoint, keys})` → enregistre subscription
+- Server fn `unsubscribeFromPush(endpoint)`
+- Tous les triggers existants `notify.ts` côté serveur appellent aussi `sendWebPush`
 
----
+**Frontend**:
+- `src/lib/push-client.ts` : `enablePush()` demande permission, register SW, `pushManager.subscribe({applicationServerKey: VAPID_PUBLIC})`, envoie au backend
+- Appelé automatiquement après login dans `_authenticated/route.tsx`
+- Re-souscription si endpoint expiré (catch 410)
 
-## 2. Sécurité des rôles (zéro flash)
+**SW** (`public/sw-push.js`) :
+- `push` event → `showNotification(title, {body, icon, badge, data:{url}})`
+- `notificationclick` → `clients.openWindow(data.url)`
 
-**Front** — `src/routes/_authenticated/dashboard.tsx` :
+**Fallback**: si permission refusée → uniquement in-app (existant intact).
 
-- `beforeLoad` appelle `getMe` ; si non-admin → `redirect({ to: '/app' })` AVANT tout rendu.
-- `/app` dispatcher déjà en place envoie livreur → `/deliveries`, assistant → `/assistant`.
+## 2. Nouveau workflow statuts livraison
 
-**Backend** — `src/lib/dashboard.functions.ts` :
+**Migration**: étendre enum `sale_status`:
+- existants gardés: `scheduled`, `en_cours`, `livre` (alias techniques conservés pour compat)
+- nouveaux: `discussion_delivery`, `issue_reported`, `in_delivery`, `ready_for_pickup`, `picked_up`
 
-- `getDashboard` jette `Error("Access denied")` si `!isAdmin` (déjà partiellement le cas, à durcir).
+**Stratégie compat**: 
+- Mapping logique: `en_cours` (legacy livraison active) → reste accepté, mais nouvelles ventes livraison créées avec `discussion_delivery`
+- `livre` reste statut final livraison; `picked_up` final retrait
+- Cron existant `auto_progress_scheduled_sales` mis à jour: `scheduled` → `discussion_delivery` au jour J
 
-Résultat : un livreur connecté qui tape `/dashboard` est redirigé instantanément sans aucun rendu admin.
+**Colonnes ajoutées sur `sales`**:
+- `issue_reason text` (enum check: client_not_responding, client_not_seen_message, client_will_reply, waiting_client_signal, price_disagreement)
+- `issue_price_announced numeric`, `issue_price_client numeric`, `issue_price_final numeric`
+- `issue_reported_at timestamptz`
 
----
+**Server functions** (extension `sales.functions.ts`):
+- `reportDeliveryIssue({id, reason, prices?})` — livreur seulement, statut → `issue_reported`
+- `relaunchDelivery({id})` — assistant/admin, statut → `in_delivery`
+- `confirmPickup({id})` — supplier, `ready_for_pickup` → `picked_up`
+- `confirmDelivery` existant : accepte `discussion_delivery` et `in_delivery` → `livre`
 
-## 3. Limites de montants par article
+## 3. Rôle fournisseur
 
-Nouveau bloc dans `src/lib/config.ts` :
+**Migration**: ajouter valeur `supplier` à enum `app_role`.
 
-```ts
-export const PRICE_LIMITS: Record<string, Record<string, {min:number;max:number}>> = { ... }
-export function getPriceLimits(article, dimension, tvModel?) { ... }
-```
+**Backend**: 
+- `getMe` retourne `isSupplier`
+- Création vente "retrait boutique" (article a une dimension/type retrait, ou nouveau flag `is_pickup`) → statut `ready_for_pickup`
+- RLS sales: supplier voit `ready_for_pickup` + ses `picked_up` historiques
 
-**Validation front** (`sales.tsx`) : message d'erreur live sous l'input montant.
-**Validation backend** (`sales.functions.ts` → `createSale`, `updateSale`) : `throw new Error("Montant hors limites pour <article>")`.
+**Frontend**:
+- Sidebar: si supplier → seul onglet "Retraits" (`/pickups`)
+- Nouvelle route `_authenticated/pickups.tsx` : liste `ready_for_pickup`, bouton "Confirmer retrait client"
+- Page agents : permettre approbation avec rôle supplier
 
-Les bornes proviennent du brief (Pose TV, Armoire, Guéridon, Guéridon rond, Télévision avec model+dim, Porte verre, Complet pack, Luxueux).
+## 4. UI Livreur (`deliveries.tsx`)
 
----
+Filtres onglets:
+- "En cours" → `discussion_delivery` + `in_delivery` + `issue_reported`
+- "Livrées" → `livre` (assignées à moi)
 
-## 4. Gains assistants — grille linéaire
+Sur carte vente (statut discussion_delivery ou in_delivery, assignée moi):
+- Bouton existant "Confirmer" → `livre` ✓
+- Nouveau bouton "Signaler un problème" → ouvre Dialog avec Select des 5 motifs
+- Si `price_disagreement` : 3 inputs numériques obligatoires
+- Submit → `reportDeliveryIssue`
 
-Remplacer `computeAssistantGain()` dans `src/lib/config.ts` par une table linéaire par +1000 F :
+Carte avec `issue_reported` : badge orange "Problème signalé · <motif>", pas de bouton livreur (en attente assistant).
 
-- **Pose TV 1m20 : 19k → 1500**
-  **Pose TV 1m60 : 25k → 1500, 26k → 1500, 27k → 2000, 28k → 2000, 29k → 3000, 30k → 3000**
-  **Pose TV 1m20 luxueux : 25k → 2000**
-  **Pose TV 1m60 luxueux : 35k → 2500**
-  **Guéridon 70/55 : 20k → 1500**
-  **Guéridon 70/55 luxueux : 25k → 2000**
-  **Guéridon 90/60 : 25k → 1500, 26k → 1500, 27k → 2000**
-  **Guéridon 90/60 luxueux : 35k → 2500**
-  **Guéridon rond : 10k → 1500, 11k → 1500, 12k → 2000**
-  **Porte verre 1m20 : 25k → 1500, 26k → 1500, 27k → 2000**
-  **Porte verre 1m60 : 30k → 2000, 31k → 2000, 32k → 2500, 33k → 3000**
-  **Armoire : 2 battants 70k–90k → 5000 fixe ; 3 battants 110k–125k → 10000 fixe**
-  **Complet (pack) : somme des gains des articles inclus (calculée à partir de la dimension du pack)**
+## 5. UI Assistant / Admin
 
-**UX** sous le champ montant dans `sales.tsx` :
+Dans `sales.tsx` (ou nouvelle carte): pour ventes `issue_reported`:
+- Affiche motif + prix le cas échéant
+- Bouton "Relancer la livraison" → `relaunchDelivery` → `in_delivery`
+- Notif Web Push + in-app au livreur
 
-```
-💰 Gain min: X · Gain max: Y · Gain actuel: Z
-👉 Plus tu vends cher, plus tu gagnes
-```
+## 6. Points & gains
 
----
+`computeAndCreditGain` / dashboard : 
+- "Vente comptée comme livrée" si `status IN ('livre', 'picked_up')`
+- Mettre à jour `getDashboard`, `getAssistantWeeklyChart`, `getTeamStats`, exports
 
-## 5. Dashboards modernes (additif)
+## 7. Notifications déclenchées (push + in-app)
 
-- **Admin dashboard.tsx** : graphique ventes 7j (recharts AreaChart, déjà dispo), total semaine, top 3 assistants. Server fn `getWeeklyStats()`.
-- **Assistant.tsx** : graph gains par jour 7j, total semaine, progression. Server fn `getMyWeeklyGains()`.
-
----
-
-## 6. Notifications in-app
-
-`notify.ts` est déjà en place. Ajouter triggers :
-
-- vente enregistrée (toast + son `info`)
-- objectif atteint (gain quotidien ≥ X) — toast `completed`
-- top vendeur du jour — affichage sur assistant.tsx
-
----
-
-## 7. Notifications hors-app (FCM)
-
-**Décision** : structure prête (`public/sw.js` + manifest), mais l'activation FCM nécessite :
-
-- secret `FCM_SERVER_KEY` (le user doit le fournir depuis Firebase Console)
-- table `device_tokens` (user_id, token, platform)
-- server route `/api/public/hooks/fcm-send`
-
-Je prépare le squelette mais ne déclencherai l'envoi réel qu'après que le user fournisse `FCM_SERVER_KEY`. En attendant : in-app notifications via Supabase Realtime restent fonctionnelles.
-
----
-
-## 8. Reçu premium
-
-`src/lib/receipt.ts` : ajouter
-
-- tampon "PAYÉ" (texte rouge tourné -20° en filigrane)
-- ligne signature "Le gérant — AllôLuxe"
-
----
-
-## 9. PDF fix débordement
-
-`receipt.ts` : `autoTable` avec `styles: { overflow: 'linebreak', cellWidth: 'wrap' }` et largeurs explicites pour éviter le débordement des longues dimensions (ex. "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20").
-
----
-
-## 10. Corbeille (soft delete)
-
-Déjà en place (`deleted_at` sur sales/expenses/other_income/custom_articles). Vérifier que la route `/trash` filtre `deleted_at IS NOT NULL` et permet la restauration (admin only).
-
----
-
-## 11. Export hebdo lundi→dimanche
-
-`export.functions.ts` : ajouter `exportCurrentWeek()` calculant le lundi 00:00 → dimanche 23:59 en `Africa/Porto-Novo`. Bouton dans dashboard.
-
----
-
-## 12. Onglet Équipe
-
-Nouvelle route `/_authenticated/team.tsx` (admin only) :
-
-- liste assistants avec stats : ventes semaine, gains semaine, top vendeur badge 🥇🥈🥉
-- server fn `getTeamStats()`
-
-Lien dans la nav admin (route.tsx).
-
----
+| Évènement | Cible |
+|---|---|
+| Vente assignée / dispo | livreur(s) |
+| Problème signalé | assistants + admin |
+| Relance livraison | livreur assigné |
+| Livraison validée | admin + assistant créateur |
+| Retrait confirmé | admin + assistant créateur |
 
 ## Fichiers touchés
 
-**Config & logique**
+**Migrations**:
+- `..._push_subscriptions.sql`
+- `..._delivery_workflow.sql` (enums + colonnes + RLS supplier)
 
-- `src/lib/config.ts` — `formatAmount`, `PRICE_LIMITS`, `getPriceLimits`, nouveau `computeAssistantGain` linéaire
-- `src/lib/sales.functions.ts` — validation montant serveur
-- `src/lib/dashboard.functions.ts` — durcir admin guard, ajouter `getWeeklyStats`
-- `src/lib/team.functions.ts` (NEW) — stats équipe
-- `src/lib/receipt.ts` — tampon PAYÉ, signature, fix overflow
-- `src/lib/export.functions.ts` — export hebdo
-- `src/lib/notify.ts` — triggers vente/objectif
+**Nouveaux**:
+- `public/sw-push.js`
+- `src/lib/push.server.ts`, `src/lib/push.functions.ts`, `src/lib/push-client.ts`
+- `src/routes/_authenticated/pickups.tsx`
+- `src/components/IssueReportDialog.tsx`
 
-**Routes**
+**Modifiés**:
+- `package.json` (+ `web-push`)
+- `src/lib/sales.functions.ts` (reportIssue, relaunch, confirmPickup, push triggers)
+- `src/lib/auth.functions.ts` (isSupplier)
+- `src/lib/dashboard.functions.ts`, `team.functions.ts`, `export.functions.ts` (compter picked_up)
+- `src/routes/_authenticated/route.tsx` (enablePush au login, nav supplier)
+- `src/routes/_authenticated/deliveries.tsx` (filtres + bouton signaler)
+- `src/routes/_authenticated/sales.tsx` (relance issue_reported)
+- `src/routes/_authenticated/agents.tsx` (option rôle supplier)
+- `public/firebase-messaging-sw.js` → kill-switch (remplacé par sw-push.js)
 
-- `src/routes/_authenticated/dashboard.tsx` — `beforeLoad` admin guard, graph semaine
-- `src/routes/_authenticated/sales.tsx` — UX gain min/max/live, validation
-- `src/routes/_authenticated/assistant.tsx` — graph gains, badges
-- `src/routes/_authenticated/team.tsx` (NEW)
-- `src/routes/_authenticated/route.tsx` — lien Équipe (admin)
+## Ordre d'exécution
 
-**Pas de migration DB requise** pour cette phase (FCM différé en attente de `FCM_SERVER_KEY`).
+1. Génération VAPID + secrets
+2. Migrations DB (push_subscriptions + workflow)
+3. Install `web-push`
+4. Backend push + server fns workflow
+5. Frontend push client + SW
+6. UI livreur + assistant/admin + fournisseur
+7. Dashboard/exports/stats : intégrer `picked_up`
 
----
-
-## Hors scope explicite (à confirmer)
-
-- **FCM push notifications réelles** : nécessitent que tu actives Firebase Cloud Messaging et me fournisses la clé serveur. Je préviens dès que tu veux activer.
-- **Aucune migration DB cette phase** sauf si tu confirmes vouloir la table `device_tokens` maintenant.
-
----
-
-## Question avant exécution
-
-Veux-tu que je commence directement par les **3 points critiques** (1. format montants, 2. sécurité rôles, 3. limites + gains linéaires) puis qu'on traite le reste dans une 2e passe ? Ça limite le risque de régression sur un patch aussi large.
+**Confirmation demandée** avant exécution car migrations DB + ajout secrets + ~12 fichiers touchés.

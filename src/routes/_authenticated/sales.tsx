@@ -4,14 +4,14 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import {
   listSales, createSale, updateSale, cancelSale, softDeleteSale,
-  listAvailableLivreurs, generateReceipt,
+  listAvailableLivreurs, generateReceipt, relaunchDelivery,
 } from "@/lib/sales.functions";
 import { listCustomArticles, createCustomArticle } from "@/lib/custom_articles.functions";
 import { getMe } from "@/lib/auth.functions";
 import {
   ARTICLES, COLORS, STATUS_META, fmtMoney, formatAmount, getArticleLabel,
   computeAssistantGain, getGainRange, getPriceLimits, waLink, RECEIPT_WHATSAPP_MESSAGE,
-  getTvModelOptions, CUSTOM_CATEGORIES, type SaleStatus,
+  getTvModelOptions, CUSTOM_CATEGORIES, ISSUE_REASON_LABELS, type SaleStatus,
 } from "@/lib/config";
 
 import { generateReceiptPdf } from "@/lib/receipt";
@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Plus, X, Trash2, MessageCircle, Receipt, Pencil, Search } from "lucide-react";
+import { Plus, X, Trash2, MessageCircle, Receipt, Pencil, Search, AlertTriangle, Truck } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/sales")({
@@ -85,6 +85,13 @@ function SalesPage() {
     onError: (e: any) => toast.error(e.message),
   });
 
+  const relaunchFn = useServerFn(relaunchDelivery);
+  const relaunch = useMutation({
+    mutationFn: (id: string) => relaunchFn({ data: { id } }),
+    onSuccess: () => { qc.invalidateQueries(); toast.success("Livraison relancée"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+
   const isAssistant = !!me?.isAssistant;
   const isAdmin = !!me?.isAdmin;
 
@@ -136,7 +143,8 @@ function SalesPage() {
       <div className="space-y-3">
         {filtered.map((s: any) => {
           const meta = STATUS_META[s.status as SaleStatus];
-          const profit = s.status === "livre" && s.supplier_price != null
+          const isDelivered = s.status === "livre" || s.status === "picked_up";
+          const profit = isDelivered && s.supplier_price != null
             ? Number(s.amount) - Number(s.supplier_price) - Number(s.assistant_gain || 0)
             : 0;
           return (
@@ -195,13 +203,34 @@ function SalesPage() {
                   {isAdmin && s.supplier_price != null && (
                     <div className="text-xs text-muted-foreground">Achat: {fmtMoney(Number(s.supplier_price))}</div>
                   )}
-                  {isAdmin && s.status === "livre" && (
+                  {isAdmin && isDelivered && (
                     <div className="text-xs text-profit font-medium mt-1">+{fmtMoney(profit)}</div>
                   )}
                 </div>
               </div>
+              {s.status === "issue_reported" && (
+                <div className="mt-3 p-2 rounded-lg bg-status-cancelled/10 text-status-cancelled text-xs">
+                  <div className="font-semibold flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3" /> Problème signalé
+                    {s.issue_reason && <> · {ISSUE_REASON_LABELS[s.issue_reason as keyof typeof ISSUE_REASON_LABELS] ?? s.issue_reason}</>}
+                  </div>
+                  {s.issue_reason === "price_disagreement" && (
+                    <div className="mt-1 space-y-0.5">
+                      {s.issue_price_announced != null && <div>Prix annoncé: <b>{fmtMoney(Number(s.issue_price_announced))}</b></div>}
+                      {s.issue_price_client != null && <div>Prix client: <b>{fmtMoney(Number(s.issue_price_client))}</b></div>}
+                      {s.issue_price_final != null && <div>Prix final souhaité: <b>{fmtMoney(Number(s.issue_price_final))}</b></div>}
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex gap-2 mt-3 flex-wrap">
-                {s.status !== "annule" && s.status !== "livre" && (
+                {s.status === "issue_reported" && (isAdmin || isAssistant) && (
+                  <Button size="sm" className="flex-1 bg-primary hover:bg-primary/90 rounded-xl"
+                    onClick={() => relaunch.mutate(s.id)} disabled={relaunch.isPending}>
+                    <Truck className="w-4 h-4 mr-1" /> Relancer la livraison
+                  </Button>
+                )}
+                {s.status !== "annule" && s.status !== "livre" && s.status !== "picked_up" && (
                   <CancelButton id={s.id} isAssistant={isAssistant} />
                 )}
                 {(isAdmin || isAssistant) && s.status !== "annule" && (

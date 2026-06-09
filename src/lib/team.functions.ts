@@ -25,7 +25,7 @@ export const getTeamStats = createServerFn({ method: "GET" })
       const { data: weekSales } = await supabaseAdmin
         .from("sales").select("status,amount,assistant_gain")
         .eq("assistant_id", p.id).is("deleted_at", null)
-        .gte("delivered_at", weekSince).eq("status", "livre");
+        .gte("delivered_at", weekSince).in("status", ["livre", "picked_up"]);
       const { data: allSales } = await supabaseAdmin
         .from("sales").select("status,assistant_gain")
         .eq("assistant_id", p.id).is("deleted_at", null);
@@ -33,9 +33,9 @@ export const getTeamStats = createServerFn({ method: "GET" })
       const wkCount = wk.length;
       const wkGains = wk.reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
       const wkAmount = wk.reduce((a: number, x: any) => a + Number(x.amount || 0), 0);
-      const totalLivre = (allSales ?? []).filter((x: any) => x.status === "livre").length;
+      const totalLivre = (allSales ?? []).filter((x: any) => x.status === "livre" || x.status === "picked_up").length;
       const totalGains = (allSales ?? []).reduce((a: number, x: any) =>
-        x.status === "livre" ? a + Number(x.assistant_gain || 0) : a, 0);
+        (x.status === "livre" || x.status === "picked_up") ? a + Number(x.assistant_gain || 0) : a, 0);
       weekTotal += wkGains;
       members.push({
         id: p.id, full_name: p.full_name, email: p.email,
@@ -59,7 +59,7 @@ export const getAdminWeeklyChart = createServerFn({ method: "GET" })
     const sinceIso = since.toISOString();
     const { data: sales } = await supabaseAdmin
       .from("sales").select("amount,supplier_price,assistant_gain,delivered_at,assistant_id,status")
-      .eq("status", "livre").is("deleted_at", null).gte("delivered_at", sinceIso);
+      .in("status", ["livre", "picked_up"]).is("deleted_at", null).gte("delivered_at", sinceIso);
     const rows = sales ?? [];
 
     // Build 7-day buckets
@@ -112,7 +112,7 @@ export const getAssistantWeeklyChart = createServerFn({ method: "GET" })
     const { data: sales } = await supabase
       .from("sales").select("assistant_gain,delivered_at,status")
       .eq("assistant_id", userId).is("deleted_at", null)
-      .gte("delivered_at", since).eq("status", "livre");
+      .gte("delivered_at", since).in("status", ["livre", "picked_up"]);
     const labels = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
     const days: { date: string; label: string; gains: number; ventes: number }[] = [];
     for (let i = 6; i >= 0; i--) {
