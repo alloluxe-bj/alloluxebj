@@ -408,14 +408,28 @@ export const confirmDelivery = createServerFn({ method: "POST" })
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
-    const { error } = await supabase
+    const { data: row, error } = await supabase
       .from("sales")
       .update({ status: "livre", delivered_at: new Date().toISOString(), delivered_by: userId })
-      .eq("id", data.id);
+      .eq("id", data.id)
+      .select("article,dimension,assistant_id,assigned_to").maybeSingle();
     if (error) throw new Error(error.message);
     await logHistory(supabase, userId, {
       entity_type: "sale", entity_id: data.id, action: "delivered",
     });
+    try {
+      const { sendWebPushToUser, sendWebPushToRole } = await import("./push.server");
+      const label = row ? `${getArticleLabel(row.article)} · ${row.dimension}` : "";
+      if (row?.assistant_id) {
+        await sendWebPushToUser(row.assistant_id, {
+          title: "✅ Vente livrée",
+          body: label, url: "/sales",
+        });
+      }
+      await sendWebPushToRole("admin", {
+        title: "✅ Livraison confirmée", body: label, url: "/dashboard",
+      });
+    } catch { /* noop */ }
     return { ok: true };
   });
 
@@ -451,6 +465,152 @@ export const withdrawDelivery = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// V3 — Delivery driver reports a problem on a sale
+const issueInput = z.object({
+  id: z.string().uuid(),
+  reason: z.enum([
+    "client_not_responding", "client_not_seen_message", "client_will_reply",
+    "waiting_client_signal", "price_disagreement",
+  ]),
+  price_announced: z.number().nonnegative().optional().nullable(),
+  price_client: z.number().nonnegative().optional().nullable(),
+  price_final: z.number().nonnegative().optional().nullable(),
+});
+
+export const reportDeliveryIssue = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => issueInput.parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const role = await resolveRole(supabase, userId);
+    if (role !== "delivery" && role !== "admin") throw new Error("Non autorisé");
+    if (data.reason === "price_disagreement") {
+      if (!data.price_announced || !data.price_client || !data.price_final) {
+        throw new Error("Tous les prix sont requis pour un désaccord.");
+      }
+    }
+    const patch: any = {
+      status: "issue_reported",
+      issue_reason: data.reason,
+      issue_reported_at: new Date().toISOString(),
+      issue_reported_by: userId,
+      issue_price_announced: data.price_announced ?? null,
+      issue_price_client: data.price_client ?? null,
+      issue_price_final: data.price_final ?? null,
+    };
+    const { data: row, error } = await supabase.from("sales").update(patch)
+      .eq("id", data.id)
+      .in("status", ["discussion_delivery", "in_delivery", "en_cours"])
+      .select("article,dimension,assistant_id").maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) throw new Error("Action impossible sur cette vente.");
+    await logHistory(supabase, userId, {
+      entity_type: "sale", entity_id: data.id, action: "issue_reported",
+      details: { reason: data.reason },
+    });
+    try {
+      const { sendWebPushToUser, sendWebPushToRole } = await import("./push.server");
+      const label = `${getArticleLabel(row.article)} · ${row.dimension}`;
+      await sendWebPushToRole("admin", {
+        title: "⚠️ Problème livraison signalé",
+        body: label, url: "/sales",
+      });
+      if (row.assistant_id) {
+        await sendWebPushToUser(row.assistant_id, {
+          title: "⚠️ Problème signalé par le livreur",
+          body: label, url: "/sales",
+        });
+      }
+    } catch { /* noop */ }
+    return { ok: true };
+  });
+
+// Assistant/Admin relaunches a reported-issue delivery
+export const relaunchDelivery = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const admin = await isAdmin(supabase, userId);
+    const assistant = await isAssistant(supabase, userId);
+    if (!admin && !assistant) throw new Error("Non autorisé");
+    const { data: row, error } = await supabase.from("sales")
+      .update({ status: "in_delivery" })
+      .eq("id", data.id).eq("status", "issue_reported")
+      .select("article,dimension,assigned_to").maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) throw new Error("Action impossible.");
+    await logHistory(supabase, userId, {
+      entity_type: "sale", entity_id: data.id, action: "relaunched",
+    });
+    try {
+      const { sendWebPushToUser, sendWebPushToRole } = await import("./push.server");
+      const label = `${getArticleLabel(row.article)} · ${row.dimension}`;
+      if (row.assigned_to) {
+        await sendWebPushToUser(row.assigned_to, {
+          title: "🚚 Livraison relancée",
+          body: label, url: "/deliveries",
+        });
+      } else {
+        await sendWebPushToRole("delivery", {
+          title: "🚚 Livraison relancée",
+          body: label, url: "/deliveries",
+        });
+      }
+    } catch { /* noop */ }
+    return { ok: true };
+  });
+
+// Supplier (or admin) confirms client pickup at the shop
+export const confirmPickup = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const roles = await getRoles(supabase, userId);
+    if (!roles.includes("supplier") && !roles.includes("admin")) {
+      throw new Error("Non autorisé");
+    }
+    const { data: row, error } = await supabase.from("sales")
+      .update({ status: "picked_up", delivered_at: new Date().toISOString(), delivered_by: userId })
+      .eq("id", data.id).eq("status", "ready_for_pickup")
+      .select("article,dimension,assistant_id").maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) throw new Error("Action impossible.");
+    await logHistory(supabase, userId, {
+      entity_type: "sale", entity_id: data.id, action: "picked_up",
+    });
+    try {
+      const { sendWebPushToUser, sendWebPushToRole } = await import("./push.server");
+      const label = `${getArticleLabel(row.article)} · ${row.dimension}`;
+      if (row.assistant_id) {
+        await sendWebPushToUser(row.assistant_id, {
+          title: "✅ Retrait confirmé", body: label, url: "/sales",
+        });
+      }
+      await sendWebPushToRole("admin", {
+        title: "✅ Retrait boutique confirmé", body: label, url: "/dashboard",
+      });
+    } catch { /* noop */ }
+    return { ok: true };
+  });
+
+// Supplier lists pickup-pending sales
+export const listPickups = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const roles = await getRoles(supabase, userId);
+    if (!roles.includes("supplier") && !roles.includes("admin")) return [];
+    const { data, error } = await supabase.from("sales")
+      .select("id,article,dimension,color,tv_model,amount,client_phone,status,created_at,delivered_at,second_item,third_item,created_by_name")
+      .in("status", ["ready_for_pickup", "picked_up"])
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false }).limit(500);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r: any) => sanitizeSaleForRole(r, "admin"));
+  });
+
 export const listAvailableLivreurs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -467,11 +627,13 @@ export const listAvailableLivreurs = createServerFn({ method: "GET" })
       p.status === "approved" && !p.deleted_at);
     const { data: busy } = await supabaseAdmin
       .from("sales").select("assigned_to")
-      .eq("status", "en_cours").is("deleted_at", null).not("assigned_to", "is", null);
+      .in("status", ["en_cours", "discussion_delivery", "in_delivery", "issue_reported"])
+      .is("deleted_at", null).not("assigned_to", "is", null);
     const busyIds = new Set((busy ?? []).map((b: any) => b.assigned_to));
     return approved.filter((p: any) => !busyIds.has(p.id))
       .map((p: any) => ({ id: p.id, full_name: p.full_name, email: p.email }));
   });
+
 
 export const softDeleteSale = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
