@@ -117,11 +117,13 @@ function AuthLayout() {
 
   const isAdmin = me.isAdmin;
   const isAssistant = me.isAssistant;
+  const isSupplier = (me as any).isSupplier;
   const navItems = isAdmin
     ? [
         { to: "/dashboard", label: "Tableau", icon: LayoutDashboard },
         { to: "/sales", label: "Ventes", icon: ShoppingBag },
         { to: "/deliveries", label: "Livr.", icon: Truck },
+        { to: "/pickups", label: "Retraits", icon: Store },
         { to: "/expenses", label: "Dépenses", icon: Wallet },
         { to: "/other-income", label: "Entrées", icon: PiggyBank },
         { to: "/agents", label: "Agents", icon: UserCog },
@@ -133,6 +135,8 @@ function AuthLayout() {
         { to: "/assistant", label: "Tableau", icon: LayoutDashboard },
         { to: "/sales", label: "Ventes", icon: ShoppingBag },
       ]
+    : isSupplier
+    ? [{ to: "/pickups", label: "Retraits", icon: Store }]
     : [{ to: "/deliveries", label: "Livraisons", icon: Truck }];
 
   const roleLabel = isAdmin ? "Administrateur" : isAssistant ? "Assistant" : "Livreur";
