@@ -332,9 +332,18 @@ export type Database = {
       }
     }
     Enums: {
-      app_role: "admin" | "delivery" | "assistant"
+      app_role: "admin" | "delivery" | "assistant" | "supplier"
       profile_status: "pending" | "approved" | "rejected"
-      sale_status: "programmee" | "en_cours" | "livre" | "annule"
+      sale_status:
+        | "programmee"
+        | "en_cours"
+        | "livre"
+        | "annule"
+        | "discussion_delivery"
+        | "issue_reported"
+        | "in_delivery"
+        | "ready_for_pickup"
+        | "picked_up"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -462,9 +471,19 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "delivery", "assistant"],
+      app_role: ["admin", "delivery", "assistant", "supplier"],
       profile_status: ["pending", "approved", "rejected"],
-      sale_status: ["programmee", "en_cours", "livre", "annule"],
+      sale_status: [
+        "programmee",
+        "en_cours",
+        "livre",
+        "annule",
+        "discussion_delivery",
+        "issue_reported",
+        "in_delivery",
+        "ready_for_pickup",
+        "picked_up",
+      ],
     },
   },
 } as const
