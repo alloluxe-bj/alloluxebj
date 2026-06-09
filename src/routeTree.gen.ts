@@ -15,6 +15,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedTrashRouteImport } from './routes/_authenticated/trash'
 import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
 import { Route as AuthenticatedSalesRouteImport } from './routes/_authenticated/sales'
+import { Route as AuthenticatedPickupsRouteImport } from './routes/_authenticated/pickups'
 import { Route as AuthenticatedOtherIncomeRouteImport } from './routes/_authenticated/other-income'
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
 import { Route as AuthenticatedExpensesRouteImport } from './routes/_authenticated/expenses'
@@ -51,6 +52,11 @@ const AuthenticatedTeamRoute = AuthenticatedTeamRouteImport.update({
 const AuthenticatedSalesRoute = AuthenticatedSalesRouteImport.update({
   id: '/sales',
   path: '/sales',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPickupsRoute = AuthenticatedPickupsRouteImport.update({
+  id: '/pickups',
+  path: '/pickups',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedOtherIncomeRoute =
@@ -106,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/expenses': typeof AuthenticatedExpensesRoute
   '/history': typeof AuthenticatedHistoryRoute
   '/other-income': typeof AuthenticatedOtherIncomeRoute
+  '/pickups': typeof AuthenticatedPickupsRoute
   '/sales': typeof AuthenticatedSalesRoute
   '/team': typeof AuthenticatedTeamRoute
   '/trash': typeof AuthenticatedTrashRoute
@@ -121,6 +128,7 @@ export interface FileRoutesByTo {
   '/expenses': typeof AuthenticatedExpensesRoute
   '/history': typeof AuthenticatedHistoryRoute
   '/other-income': typeof AuthenticatedOtherIncomeRoute
+  '/pickups': typeof AuthenticatedPickupsRoute
   '/sales': typeof AuthenticatedSalesRoute
   '/team': typeof AuthenticatedTeamRoute
   '/trash': typeof AuthenticatedTrashRoute
@@ -138,6 +146,7 @@ export interface FileRoutesById {
   '/_authenticated/expenses': typeof AuthenticatedExpensesRoute
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
   '/_authenticated/other-income': typeof AuthenticatedOtherIncomeRoute
+  '/_authenticated/pickups': typeof AuthenticatedPickupsRoute
   '/_authenticated/sales': typeof AuthenticatedSalesRoute
   '/_authenticated/team': typeof AuthenticatedTeamRoute
   '/_authenticated/trash': typeof AuthenticatedTrashRoute
@@ -155,6 +164,7 @@ export interface FileRouteTypes {
     | '/expenses'
     | '/history'
     | '/other-income'
+    | '/pickups'
     | '/sales'
     | '/team'
     | '/trash'
@@ -170,6 +180,7 @@ export interface FileRouteTypes {
     | '/expenses'
     | '/history'
     | '/other-income'
+    | '/pickups'
     | '/sales'
     | '/team'
     | '/trash'
@@ -186,6 +197,7 @@ export interface FileRouteTypes {
     | '/_authenticated/expenses'
     | '/_authenticated/history'
     | '/_authenticated/other-income'
+    | '/_authenticated/pickups'
     | '/_authenticated/sales'
     | '/_authenticated/team'
     | '/_authenticated/trash'
@@ -239,6 +251,13 @@ declare module '@tanstack/react-router' {
       path: '/sales'
       fullPath: '/sales'
       preLoaderRoute: typeof AuthenticatedSalesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/pickups': {
+      id: '/_authenticated/pickups'
+      path: '/pickups'
+      fullPath: '/pickups'
+      preLoaderRoute: typeof AuthenticatedPickupsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/other-income': {
@@ -309,6 +328,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedExpensesRoute: typeof AuthenticatedExpensesRoute
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
   AuthenticatedOtherIncomeRoute: typeof AuthenticatedOtherIncomeRoute
+  AuthenticatedPickupsRoute: typeof AuthenticatedPickupsRoute
   AuthenticatedSalesRoute: typeof AuthenticatedSalesRoute
   AuthenticatedTeamRoute: typeof AuthenticatedTeamRoute
   AuthenticatedTrashRoute: typeof AuthenticatedTrashRoute
@@ -323,6 +343,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedExpensesRoute: AuthenticatedExpensesRoute,
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
   AuthenticatedOtherIncomeRoute: AuthenticatedOtherIncomeRoute,
+  AuthenticatedPickupsRoute: AuthenticatedPickupsRoute,
   AuthenticatedSalesRoute: AuthenticatedSalesRoute,
   AuthenticatedTeamRoute: AuthenticatedTeamRoute,
   AuthenticatedTrashRoute: AuthenticatedTrashRoute,
@@ -339,3 +360,13 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

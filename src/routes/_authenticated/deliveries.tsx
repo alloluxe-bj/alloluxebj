@@ -3,14 +3,17 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import {
-  listDeliveries, confirmDelivery, claimDelivery, withdrawDelivery,
+  listDeliveries, confirmDelivery, claimDelivery, withdrawDelivery, reportDeliveryIssue,
 } from "@/lib/sales.functions";
 import { getMe } from "@/lib/auth.functions";
-import { STATUS_META, fmtMoney, getArticleLabel, waLink, type SaleStatus } from "@/lib/config";
+import {
+  STATUS_META, fmtMoney, getArticleLabel, waLink, ISSUE_REASON_LABELS, type SaleStatus,
+} from "@/lib/config";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Check, MessageCircle, HandHeart, Undo2 } from "lucide-react";
+import { Check, MessageCircle, HandHeart, Undo2, AlertTriangle } from "lucide-react";
+import { IssueReportDialog } from "@/components/IssueReportDialog";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/deliveries")({
