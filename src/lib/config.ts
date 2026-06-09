@@ -260,11 +260,40 @@ export function getGainRange(article: string, dimension: string): { min: number;
 export const STATUS_META = {
   programmee: { label: "Programmée", emoji: "📅", className: "bg-status-scheduled text-white" },
   en_cours: { label: "En cours de livraison", emoji: "🚚", className: "bg-status-progress text-status-progress-foreground" },
+  discussion_delivery: { label: "Discussion livraison", emoji: "💬", className: "bg-status-progress text-status-progress-foreground" },
+  issue_reported: { label: "Problème signalé", emoji: "⚠️", className: "bg-status-cancelled/80 text-white" },
+  in_delivery: { label: "Livraison relancée", emoji: "🚚", className: "bg-status-progress text-status-progress-foreground" },
+  ready_for_pickup: { label: "Retrait en attente", emoji: "🏪", className: "bg-status-scheduled text-white" },
+  picked_up: { label: "Retiré", emoji: "✅", className: "bg-status-delivered text-white" },
   livre: { label: "Livré", emoji: "✅", className: "bg-status-delivered text-white" },
   annule: { label: "Annulé", emoji: "❌", className: "bg-status-cancelled text-white" },
 } as const;
 
 export type SaleStatus = keyof typeof STATUS_META;
+
+// V3 — Issue reasons (livraison terrain)
+export const ISSUE_REASONS = [
+  "client_not_responding",
+  "client_not_seen_message",
+  "client_will_reply",
+  "waiting_client_signal",
+  "price_disagreement",
+] as const;
+export type IssueReason = typeof ISSUE_REASONS[number];
+
+export const ISSUE_REASON_LABELS: Record<IssueReason, string> = {
+  client_not_responding: "Client ne répond pas",
+  client_not_seen_message: "Client n'a pas vu le message",
+  client_will_reply: "Client dit qu'il répondra plus tard",
+  waiting_client_signal: "En attente d'un signal du client",
+  price_disagreement: "Désaccord sur le prix",
+};
+
+// Status considered "delivered" for gains / dashboard / exports
+export const DELIVERED_STATUSES = ["livre", "picked_up"] as const;
+export function isDeliveredStatus(s?: string | null): boolean {
+  return s === "livre" || s === "picked_up";
+}
 
 // Format a number with French thousands separator using regular spaces
 // (avoid narrow non-breaking spaces that some fonts render as "/").
