@@ -4,14 +4,14 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import {
   listSales, createSale, updateSale, cancelSale, softDeleteSale,
-  listAvailableLivreurs, generateReceipt,
+  listAvailableLivreurs, generateReceipt, relaunchDelivery,
 } from "@/lib/sales.functions";
 import { listCustomArticles, createCustomArticle } from "@/lib/custom_articles.functions";
 import { getMe } from "@/lib/auth.functions";
 import {
   ARTICLES, COLORS, STATUS_META, fmtMoney, formatAmount, getArticleLabel,
   computeAssistantGain, getGainRange, getPriceLimits, waLink, RECEIPT_WHATSAPP_MESSAGE,
-  getTvModelOptions, CUSTOM_CATEGORIES, type SaleStatus,
+  getTvModelOptions, CUSTOM_CATEGORIES, ISSUE_REASON_LABELS, type SaleStatus,
 } from "@/lib/config";
 
 import { generateReceiptPdf } from "@/lib/receipt";
@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Plus, X, Trash2, MessageCircle, Receipt, Pencil, Search } from "lucide-react";
+import { Plus, X, Trash2, MessageCircle, Receipt, Pencil, Search, AlertTriangle, Truck } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/sales")({
