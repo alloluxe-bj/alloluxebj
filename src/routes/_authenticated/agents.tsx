@@ -43,7 +43,8 @@ function LivreurSection() {
   const { data: agents = [] } = useQuery({ queryKey: ["agents"], queryFn: () => listFn() });
 
   const m = useMutation({
-    mutationFn: (vars: { userId: string; decision: "approve" | "reject" }) => decideFn({ data: vars }),
+    mutationFn: (vars: { userId: string; decision: "approve" | "reject"; role?: "delivery" | "supplier" }) =>
+      decideFn({ data: vars }),
     onSuccess: (_d, vars) => { qc.invalidateQueries(); toast.success(vars.decision === "approve" ? "Approuvé" : "Rejeté"); },
     onError: (e: any) => toast.error(e.message),
   });
@@ -64,12 +65,16 @@ function LivreurSection() {
           <Card key={a.id} className="p-4 rounded-2xl">
             <div className="font-semibold">{a.full_name}</div>
             <div className="text-sm text-muted-foreground">{a.email}</div>
-            <div className="flex gap-2 mt-3">
-              <Button size="sm" className="flex-1 bg-status-delivered hover:bg-status-delivered/90 rounded-xl"
-                onClick={() => m.mutate({ userId: a.id, decision: "approve" })} disabled={m.isPending}>
-                <Check className="w-4 h-4 mr-1" /> Approuver
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <Button size="sm" className="bg-status-delivered hover:bg-status-delivered/90 rounded-xl"
+                onClick={() => m.mutate({ userId: a.id, decision: "approve", role: "delivery" })} disabled={m.isPending}>
+                <Check className="w-4 h-4 mr-1" /> Livreur
               </Button>
-              <Button size="sm" variant="destructive" className="flex-1 rounded-xl"
+              <Button size="sm" className="bg-primary hover:bg-primary/90 rounded-xl"
+                onClick={() => m.mutate({ userId: a.id, decision: "approve", role: "supplier" })} disabled={m.isPending}>
+                <Check className="w-4 h-4 mr-1" /> Fournisseur
+              </Button>
+              <Button size="sm" variant="destructive" className="col-span-2 rounded-xl"
                 onClick={() => m.mutate({ userId: a.id, decision: "reject" })} disabled={m.isPending}>
                 <X className="w-4 h-4 mr-1" /> Rejeter
               </Button>

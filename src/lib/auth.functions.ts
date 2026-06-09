@@ -71,6 +71,7 @@ export const decideAgent = createServerFn({ method: "POST" })
     z.object({
       userId: z.string().uuid(),
       decision: z.enum(["approve", "reject"]),
+      role: z.enum(["delivery", "supplier"]).optional().default("delivery"),
     }).parse(input),
   )
   .handler(async ({ context, data }) => {
@@ -81,13 +82,13 @@ export const decideAgent = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     if (data.decision === "approve") {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      // Only add delivery role if the user doesn't already have a non-livreur role
+      // Only add the chosen role if the user doesn't already have a non-livreur role
       const { data: existing } = await supabaseAdmin
         .from("user_roles").select("role").eq("user_id", data.userId);
       const hasRole = (existing ?? []).length > 0;
       if (!hasRole) {
         await supabaseAdmin.from("user_roles").upsert(
-          { user_id: data.userId, role: "delivery" as any },
+          { user_id: data.userId, role: data.role as any },
           { onConflict: "user_id,role" },
         );
       }
