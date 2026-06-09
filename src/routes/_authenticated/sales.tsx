@@ -85,6 +85,13 @@ function SalesPage() {
     onError: (e: any) => toast.error(e.message),
   });
 
+  const relaunchFn = useServerFn(relaunchDelivery);
+  const relaunch = useMutation({
+    mutationFn: (id: string) => relaunchFn({ data: { id } }),
+    onSuccess: () => { qc.invalidateQueries(); toast.success("Livraison relancée"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+
   const isAssistant = !!me?.isAssistant;
   const isAdmin = !!me?.isAdmin;
 
@@ -200,8 +207,29 @@ function SalesPage() {
                   )}
                 </div>
               </div>
+              {s.status === "issue_reported" && (
+                <div className="mt-3 p-2 rounded-lg bg-status-cancelled/10 text-status-cancelled text-xs">
+                  <div className="font-semibold flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3" /> Problème signalé
+                    {s.issue_reason && <> · {ISSUE_REASON_LABELS[s.issue_reason as keyof typeof ISSUE_REASON_LABELS] ?? s.issue_reason}</>}
+                  </div>
+                  {s.issue_reason === "price_disagreement" && (
+                    <div className="mt-1 space-y-0.5">
+                      {s.issue_price_announced != null && <div>Prix annoncé: <b>{fmtMoney(Number(s.issue_price_announced))}</b></div>}
+                      {s.issue_price_client != null && <div>Prix client: <b>{fmtMoney(Number(s.issue_price_client))}</b></div>}
+                      {s.issue_price_final != null && <div>Prix final souhaité: <b>{fmtMoney(Number(s.issue_price_final))}</b></div>}
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex gap-2 mt-3 flex-wrap">
-                {s.status !== "annule" && s.status !== "livre" && (
+                {s.status === "issue_reported" && (isAdmin || isAssistant) && (
+                  <Button size="sm" className="flex-1 bg-primary hover:bg-primary/90 rounded-xl"
+                    onClick={() => relaunch.mutate(s.id)} disabled={relaunch.isPending}>
+                    <Truck className="w-4 h-4 mr-1" /> Relancer la livraison
+                  </Button>
+                )}
+                {s.status !== "annule" && s.status !== "livre" && s.status !== "picked_up" && (
                   <CancelButton id={s.id} isAssistant={isAssistant} />
                 )}
                 {(isAdmin || isAssistant) && s.status !== "annule" && (
