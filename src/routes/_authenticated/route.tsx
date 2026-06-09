@@ -5,9 +5,10 @@ import { useServerFn } from "@tanstack/react-start";
 import { getMe } from "@/lib/auth.functions";
 import { activateScheduled } from "@/lib/sales.functions";
 import { notify, requestNotificationPermission } from "@/lib/notify";
+import { enablePush } from "@/lib/push-client";
 import {
   LayoutDashboard, ShoppingBag, Truck, Wallet, History, LogOut, Trash2,
-  PiggyBank, UserCog, Trophy,
+  PiggyBank, UserCog, Trophy, Store,
 } from "lucide-react";
 import { useEffect } from "react";
 
@@ -42,8 +43,13 @@ function AuthLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.isAdmin]);
 
-  // Ask once for browser notification permission.
-  useEffect(() => { requestNotificationPermission(); }, []);
+  // Ask once for browser notification permission + register Web Push.
+  useEffect(() => {
+    requestNotificationPermission();
+    // Defer slightly to avoid blocking initial paint
+    const t = setTimeout(() => { enablePush().catch(() => {}); }, 1500);
+    return () => clearTimeout(t);
+  }, []);
 
   // Realtime: notify the right user on sale insert / delivery.
   useEffect(() => {
