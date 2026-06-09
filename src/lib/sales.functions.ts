@@ -749,7 +749,7 @@ export const getAssistantDashboard = createServerFn({ method: "GET" })
       .from("sales").select("status,amount,assistant_gain,delivered_at,created_at")
       .eq("assistant_id", userId).is("deleted_at", null).gte("created_at", since);
     const s = sales ?? [];
-    const livre = s.filter((x: any) => x.status === "livre");
+    const livre = s.filter((x: any) => x.status === "livre" || x.status === "picked_up");
     const annule = s.filter((x: any) => x.status === "annule").length;
     const gains = livre.reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
 
@@ -757,7 +757,7 @@ export const getAssistantDashboard = createServerFn({ method: "GET" })
     const { data: weekSales } = await supabase
       .from("sales").select("status,assistant_gain")
       .eq("assistant_id", userId).is("deleted_at", null).gte("delivered_at", weekSince)
-      .eq("status", "livre");
+      .in("status", ["livre", "picked_up"]);
     const weekGains = (weekSales ?? []).reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
 
     return {

@@ -17,6 +17,7 @@ export const getMe = createServerFn({ method: "GET" })
       isAdmin: roleList.includes("admin" as any),
       isDelivery: roleList.includes("delivery" as any),
       isAssistant: roleList.includes("assistant" as any),
+      isSupplier: roleList.includes("supplier" as any),
     };
   });
 
