@@ -70,6 +70,7 @@ const saleInput = itemSchema.extend({
   scheduled_delivery_date: z.string().optional().nullable(),
   assigned_to: z.string().uuid().optional().nullable(),
   walk_in: z.boolean().optional().default(false),
+  is_pickup: z.boolean().optional().default(false),
   second_item: itemSchema.optional().nullable(),
   third_item: itemSchema.optional().nullable(),
 });
@@ -148,7 +149,7 @@ export const activateScheduled = createServerFn({ method: "POST" })
       .lte("scheduled_delivery_date", today);
     if (!due?.length) return { activated: 0 };
     const ids = due.map((s: any) => s.id);
-    await supabase.from("sales").update({ status: "en_cours" }).in("id", ids);
+    await supabase.from("sales").update({ status: "discussion_delivery" }).in("id", ids);
     for (const s of due) {
       await logHistory(supabase, userId, {
         entity_type: "sale", entity_id: s.id, action: "activated",
@@ -178,15 +179,18 @@ export const createSale = createServerFn({ method: "POST" })
 
     const today = new Date().toISOString().slice(0, 10);
     const walk_in = !!data.walk_in;
-    const scheduled = !walk_in && data.scheduled_delivery_date
+    const is_pickup = !!data.is_pickup;
+    const scheduled = !walk_in && !is_pickup && data.scheduled_delivery_date
       ? data.scheduled_delivery_date : null;
-    const status = walk_in
-      ? "livre"
-      : scheduled && scheduled > today ? "programmee" : "en_cours";
+    let status: string;
+    if (walk_in) status = "livre";
+    else if (is_pickup) status = "ready_for_pickup";
+    else if (scheduled && scheduled > today) status = "programmee";
+    else status = "discussion_delivery";
     const week_number = isoWeekNumber(new Date());
 
-    const assigned_to: string | null = walk_in ? null : (data.assigned_to ?? null);
-    const is_unassigned = !walk_in && !assigned_to;
+    const assigned_to: string | null = (walk_in || is_pickup) ? null : (data.assigned_to ?? null);
+    const is_unassigned = !walk_in && !is_pickup && !assigned_to;
 
     const { data: profile } = await supabase.from("profiles")
       .select("full_name,email").eq("id", userId).maybeSingle();
@@ -210,6 +214,7 @@ export const createSale = createServerFn({ method: "POST" })
       assistant_id: assistant ? userId : null,
       assistant_gain: total_gain,
       walk_in,
+      is_pickup,
       delivered_at: walk_in ? new Date().toISOString() : null,
       delivered_by: walk_in ? userId : null,
       created_by_role, created_by_name,
@@ -220,8 +225,36 @@ export const createSale = createServerFn({ method: "POST" })
 
     await logHistory(supabase, userId, {
       entity_type: "sale", entity_id: row!.id, action: "created",
-      details: { article: main.article, status, walk_in, assigned_to, is_unassigned },
+      details: { article: main.article, status, walk_in, is_pickup, assigned_to, is_unassigned },
     });
+
+    // Push notifications
+    try {
+      const { sendWebPushToUser, sendWebPushToRole } = await import("./push.server");
+      if (status === "discussion_delivery") {
+        if (assigned_to) {
+          await sendWebPushToUser(assigned_to, {
+            title: "🚚 Livraison assignée",
+            body: `${getArticleLabel(main.article)} · ${main.dimension}`,
+            url: "/deliveries",
+            tag: "sale-" + row!.id,
+          });
+        } else {
+          await sendWebPushToRole("delivery", {
+            title: "📦 Nouvelle livraison disponible",
+            body: `${getArticleLabel(main.article)} · ${main.dimension} — à prendre`,
+            url: "/deliveries",
+          });
+        }
+      } else if (status === "ready_for_pickup") {
+        await sendWebPushToRole("supplier", {
+          title: "🏪 Retrait boutique en attente",
+          body: `${getArticleLabel(main.article)} · ${main.dimension}`,
+          url: "/pickups",
+        });
+      }
+    } catch { /* push errors must never break sale creation */ }
+
     return { id: row!.id };
   });
 
