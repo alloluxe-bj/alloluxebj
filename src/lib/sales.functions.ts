@@ -346,8 +346,9 @@ export const listSales = createServerFn({ method: "GET" })
     try {
       if (role === "admin") {
         await supabase.from("sales")
-          .update({ status: "en_cours" })
+          .update({ status: "discussion_delivery" })
           .eq("status", "programmee").is("deleted_at", null)
+          .eq("is_pickup", false)
           .lte("scheduled_delivery_date", today);
       }
     } catch { /* noop */ }
@@ -390,8 +391,9 @@ export const listDeliveries = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const role = await resolveRole(supabase, userId);
     let q = supabase.from("sales")
-      .select("id,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,created_at,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name")
-      .in("status", ["en_cours", "livre"])
+      .select("id,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,created_at,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name,issue_reason,issue_price_announced,issue_price_client,issue_price_final,issue_reported_at")
+      .in("status", ["en_cours", "discussion_delivery", "in_delivery", "issue_reported", "livre"])
+      .eq("is_pickup", false)
       .is("deleted_at", null);
     if (role === "delivery") {
       q = q.or(`assigned_to.eq.${userId},is_unassigned.eq.true`);
