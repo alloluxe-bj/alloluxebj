@@ -139,7 +139,10 @@ function AuthLayout() {
     ? [{ to: "/pickups", label: "Retraits", icon: Store }]
     : [{ to: "/deliveries", label: "Livraisons", icon: Truck }];
 
-  const roleLabel = isAdmin ? "Administrateur" : isAssistant ? "Assistant" : "Livreur";
+  const roleLabel = isAdmin ? "Administrateur"
+    : isAssistant ? "Assistant"
+    : isSupplier ? "Fournisseur"
+    : "Livreur";
 
   return (
     <div className="min-h-screen flex flex-col pb-24 bg-gradient-to-b from-background to-secondary/30">
