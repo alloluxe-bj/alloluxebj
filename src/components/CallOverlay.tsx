@@ -9,7 +9,7 @@ import { createMesh, type MeshHandle, type SignalPayload } from "@/lib/webrtc-cl
 import { Button } from "@/components/ui/button";
 import {
   Phone, PhoneOff, Video, VideoOff, Mic, MicOff, Volume2, VolumeX,
-  Users, UserPlus, Circle, StopCircle, X,
+  Users, UserPlus, Circle, StopCircle, X, SwitchCamera, MonitorUp, MonitorOff,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startRingtone, stopRingtone } from "@/lib/ringtone";
