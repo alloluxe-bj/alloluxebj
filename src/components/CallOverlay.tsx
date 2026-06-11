@@ -167,7 +167,7 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
           withVideo: call.kind === "video",
           selfId: me.userId,
           callId,
-          sendSignal: (toUser, payload) => signalFn({ data: { callId, toUser, payload } }),
+          sendSignal: async (toUser, payload) => { await signalFn({ data: { callId, toUser, payload } }); },
           onRemoteUpdate: refresh,
         });
         if (cancelled) { mesh.close(); return; }
