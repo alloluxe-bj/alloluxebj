@@ -544,7 +544,7 @@ function ParticipantGrid({
   participants: any[]; joined: any[]; me: any; mesh: MeshHandle | null;
   kind: "audio" | "video"; phase: "ringing" | "active" | "ended";
   videoOff: boolean; muted: boolean;
-  localVideoRef: React.RefObject<HTMLVideoElement>;
+  localVideoRef: React.RefObject<HTMLVideoElement | null>;
   focusedId: string | null; onFocus: (id: string) => void;
 }) {
   // Build a unified card list: me first + each remote joined participant.
@@ -604,7 +604,7 @@ function ParticipantCardWrapper({
   mesh: MeshHandle | null;
   kind: "audio" | "video";
   videoOff: boolean;
-  localVideoRef: React.RefObject<HTMLVideoElement>;
+  localVideoRef: React.RefObject<HTMLVideoElement | null>;
   focused: boolean; onClick: () => void;
 }) {
   const stream = card.isMe ? (mesh?.localStream ?? null) : (mesh?.getRemoteStream(card.id) ?? null);
