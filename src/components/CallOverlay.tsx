@@ -236,6 +236,19 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
 
   function toggleMute() { const m = !muted; setMuted(m); meshRef.current?.setMuted(m); }
   function toggleVideo() { const v = !videoOff; setVideoOff(v); meshRef.current?.setVideoOff(v); }
+  async function flipCamera() {
+    try { await meshRef.current?.switchCamera(); }
+    catch (e: any) { notify({ kind: "info", title: "Caméra", body: e?.message || "Bascule impossible" }); }
+  }
+  async function toggleScreenShare() {
+    const mesh = meshRef.current; if (!mesh) return;
+    try {
+      if (mesh.isScreenSharing()) { await mesh.stopScreenShare(); setScreenSharing(false); }
+      else { await mesh.startScreenShare(); setScreenSharing(true); }
+    } catch (e: any) {
+      notify({ kind: "info", title: "Partage d'écran", body: e?.message || "Action annulée" });
+    }
+  }
   async function toggleSpeaker() {
     const next = !speaker; setSpeaker(next);
     const el = remoteAudioRef.current;
