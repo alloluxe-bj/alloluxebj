@@ -414,6 +414,14 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
                 {videoOff ? <VideoOff /> : <Video />}
               </Button>
             )}
+            {call.kind === "video" && !screenSharing && (
+              <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={flipCamera} title="Changer de caméra">
+                <SwitchCamera />
+              </Button>
+            )}
+            <Button size="icon" variant={screenSharing ? "default" : "secondary"} className="rounded-full w-12 h-12" onClick={toggleScreenShare} title={screenSharing ? "Arrêter le partage" : "Partager l'écran"}>
+              {screenSharing ? <MonitorOff /> : <MonitorUp />}
+            </Button>
             <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={openAdd} title="Ajouter">
               <UserPlus />
             </Button>
