@@ -420,3 +420,20 @@ export const getVoiceUploadUrl = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { path, token: signed.token, signedUrl: signed.signedUrl };
   });
+
+// Signed upload URL for chat images / stickers (chat-media bucket)
+export const getChatMediaUploadUrl = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({
+    filename: z.string().min(1).max(120),
+    kind: z.enum(["image", "sticker"]).default("image"),
+  }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const safe = data.filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = `${userId}/${data.kind}/${Date.now()}-${safe}`;
+    const { data: signed, error } = await supabase.storage.from("chat-media").createSignedUploadUrl(path);
+    if (error) throw new Error(error.message);
+    return { path, token: signed.token, signedUrl: signed.signedUrl };
+  });
+
