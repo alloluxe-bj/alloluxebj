@@ -32,7 +32,7 @@ export const listConversations = createServerFn({ method: "GET" })
     const userIds = Array.from(new Set((allParts ?? []).map((p: any) => p.user_id)));
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: profiles } = await supabaseAdmin
-      .from("profiles").select("id,full_name,email").in("id", userIds);
+      .from("profiles").select("id,full_name,email,is_online,last_seen_at").in("id", userIds);
     const profMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
     const { data: roles } = await supabaseAdmin
       .from("user_roles").select("user_id,role").in("user_id", userIds);
