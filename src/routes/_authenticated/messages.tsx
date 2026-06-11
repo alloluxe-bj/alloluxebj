@@ -61,6 +61,9 @@ function MessagesPage() {
   const [showContacts, setShowContacts] = useState(false);
   const [groupMode, setGroupMode] = useState(false);
   const [groupSel, setGroupSel] = useState<Set<string>>(new Set());
+  const [contactsMode, setContactsMode] = useState<"direct" | "group">("direct");
+  const [groupPick, setGroupPick] = useState<Set<string>>(new Set());
+  const [groupTitle, setGroupTitle] = useState("");
 
   useEffect(() => {
     if (!me?.userId) return;
