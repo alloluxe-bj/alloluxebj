@@ -370,14 +370,36 @@ function ChatPanel({
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-secondary/10 to-secondary/30">
         {msgs.map((m: any) => {
           if (m.kind === "call") {
-            const missed = (m.content ?? "").toLowerCase().includes("manqué");
+            const text = (m.content ?? "");
+            const lc = text.toLowerCase();
+            const missed = lc.includes("manqué");
+            const isVideo = lc.includes("vidéo") || lc.includes("video");
+            const mine = m.sender_id === me?.userId;
+            // direction: caller = outgoing for caller, incoming/missed for receiver
+            const label = missed
+              ? (mine ? "Appel manqué (sans réponse)" : "Appel manqué")
+              : (mine ? "Appel sortant" : "Appel entrant");
+            const Icon = missed ? PhoneMissed : (mine ? PhoneOutgoing : PhoneIncoming);
+            const clickable = missed; // tap to call back
+            const Tag: any = clickable ? "button" : "div";
             return (
-              <div key={m.id} className="flex justify-center">
-                <div className={`text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5 ${missed ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>
-                  {missed ? <PhoneMissed className="w-3 h-3" /> : <PhoneCall className="w-3 h-3" />}
-                  <span>{m.content}</span>
-                  <span className="opacity-60">· {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                </div>
+              <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <Tag
+                  onClick={clickable ? () => onCall(isVideo ? "video" : "audio") : undefined}
+                  className={`text-xs px-3 py-2 rounded-2xl flex items-center gap-2 shadow ${
+                    missed ? "bg-destructive/10 text-destructive hover:bg-destructive/20 cursor-pointer ring-1 ring-destructive/30" :
+                    mine ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+                  }`}
+                  title={clickable ? "Rappeler" : undefined}
+                >
+                  <Icon className="w-4 h-4" />
+                  <div className="flex flex-col items-start">
+                    <span className="font-medium">{label}{isVideo ? " · Vidéo" : " · Audio"}</span>
+                    <span className="opacity-70 text-[10px]">
+                      {text} · {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
+                </Tag>
               </div>
             );
           }
