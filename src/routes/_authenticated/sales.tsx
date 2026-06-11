@@ -500,20 +500,15 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
 
 const create = useMutation({
   mutationFn: () => {
-    // ✅ Définir le status
-    let status = "En attente";
-
-    if (walkIn) {
-      status = "Retrait en attente";
-    }
-
+    // 🏬 "Retrait boutique" = is_pickup (NOT walk_in/livré).
+    // Backend will set status="ready_for_pickup" → 🏪 Retrait en attente.
     const data: any = {
       ...toPayload(main),
       client_phone: phone,
       scheduled_delivery_date: walkIn ? null : (date || null),
       assigned_to: walkIn ? null : (assignedTo || null),
-      walk_in: walkIn,
-      status: status, // ✅ AJOUT ICI
+      is_pickup: walkIn,
+      walk_in: false,
     };
 
     if (second && second.article) data.second_item = toPayload(second);
@@ -527,7 +522,7 @@ const create = useMutation({
     toast.success("Vente créée");
     setOpen(false);
     setMain(emptyItem()); setSecond(null); setThird(null);
-    setPhone("+229"); // 🔥 corrige ici aussi
+    setPhone("+229");
     setDate(""); setAssignedTo(""); setWalkIn(false);
   },
     onError: (e: any) => toast.error(e.message),
