@@ -91,6 +91,8 @@ export interface MeshHandle {
   startScreenShare: () => Promise<void>;
   stopScreenShare: () => Promise<void>;
   isScreenSharing: () => boolean;
+  /** Sample WebRTC stats — returns aggregate quality across peers. */
+  getNetworkQuality: () => Promise<{ score: "good" | "medium" | "poor"; rttMs: number; lossPct: number; kbps: number }>;
   close: () => void;
   peers: Map<string, { pc: RTCPeerConnection; stream: MediaStream }>;
 }
