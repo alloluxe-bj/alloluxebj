@@ -8,16 +8,15 @@ import {
   listMessages, sendMessage, editMessage, deleteMessage, markRead,
   getVoiceUploadUrl,
 } from "@/lib/messaging.functions";
-import { startCall } from "@/lib/calls.functions";
 import { getMe } from "@/lib/auth.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
-  Send, Mic, Square, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X,
+  Send, Mic, Square, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X, Play, Pause,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
-import { CallOverlay, useIncomingCallWatcher, type ActiveCall } from "@/components/CallOverlay";
+import { startOutgoingCall } from "@/components/GlobalCallProvider";
 
 export const Route = createFileRoute("/_authenticated/messages")({
   ssr: false,
@@ -58,7 +57,6 @@ function MessagesPage() {
 
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [showContacts, setShowContacts] = useState(false);
-  const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
 
   // Realtime: new messages -> refresh list + notify if not in current conv
   useEffect(() => {
@@ -77,8 +75,6 @@ function MessagesPage() {
       .subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [me?.userId, activeConvId, qc]);
-
-  useIncomingCallWatcher(me?.userId, (call) => setActiveCall(call));
 
   const openWith = useMutation({
     mutationFn: (otherUserId: string) => openDirectFn({ data: { otherUserId } }),
@@ -135,7 +131,7 @@ function MessagesPage() {
           onBack={() => setActiveConvId(null)}
           onCall={(kind: "audio" | "video") => {
             if (!activeConv?.otherId) return;
-            setActiveCall({
+            startOutgoingCall({
               role: "caller",
               conversationId: activeConv.id,
               peerUserId: activeConv.otherId,
@@ -165,14 +161,6 @@ function MessagesPage() {
             </div>
           </div>
         </div>
-      )}
-
-      {activeCall && (
-        <CallOverlay
-          call={activeCall}
-          me={me}
-          onClose={() => setActiveCall(null)}
-        />
       )}
     </div>
   );
