@@ -32,6 +32,7 @@ export const getDashboard = createServerFn({ method: "GET" })
     const s = sales ?? [];
     const total = s.length;
     const livre = s.filter((x: any) => x.status === "livre" || x.status === "picked_up");
+    const pickedUp = s.filter((x: any) => x.status === "picked_up").length;
     const annule = s.filter((x: any) => x.status === "annule").length;
     // Per spec: global profit = (profit vente - assistant_gain)
     const profitFromSales = livre.reduce((acc: number, x: any) =>
@@ -43,6 +44,7 @@ export const getDashboard = createServerFn({ method: "GET" })
     return {
       total_sales: total,
       delivered: livre.length,
+      picked_up: pickedUp,
       cancelled: annule,
       profit,
       other_income: otherIncomeTotal,

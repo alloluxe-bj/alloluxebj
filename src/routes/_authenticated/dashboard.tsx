@@ -14,7 +14,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
   ShoppingCart, CheckCircle2, XCircle, TrendingUp, TrendingDown, Wallet, PiggyBank,
-  FileDown, FileText, Trophy,
+  FileDown, FileText, Trophy, Store,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -118,6 +118,8 @@ function DashboardPage() {
           iconClass="bg-primary/10 text-primary" />
         <StatCard icon={CheckCircle2} label="Ventes livrées" value={data?.delivered ?? 0}
           iconClass="bg-status-delivered/10 text-status-delivered" />
+        <StatCard icon={Store} label="Points ventes retirées" value={data?.picked_up ?? 0}
+          iconClass="bg-status-scheduled/10 text-status-scheduled" />
         <StatCard icon={XCircle} label="Ventes annulées" value={data?.cancelled ?? 0}
           iconClass="bg-status-cancelled/10 text-status-cancelled" />
         <StatCard icon={TrendingUp} label="Bénéfice total" value={fmtMoney(data?.profit ?? 0)}

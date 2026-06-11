@@ -597,19 +597,26 @@ const create = useMutation({
             <Input
   type="tel"
   required
+  inputMode="numeric"
+  pattern="\+229[0-9]{8,10}"
+  title="Format : +229 suivi de 8 à 10 chiffres"
+  maxLength={14}
   value={phone}
   onChange={(e) => {
     let value = e.target.value;
-
-    // Toujours commencer par +229
     if (!value.startsWith("+229")) {
       value = "+229" + value.replace(/^\+?229?/, "");
     }
-
-    // Garder uniquement les chiffres après +229
-    const digits = value.replace("+229", "").replace(/\D/g, "");
-
+    const digits = value.replace("+229", "").replace(/\D/g, "").slice(0, 10);
     setPhone("+229" + digits);
+  }}
+  onKeyDown={(e) => {
+    // Empêcher la suppression du préfixe +229
+    const input = e.currentTarget;
+    if ((e.key === "Backspace" || e.key === "Delete") &&
+        input.selectionStart !== null && input.selectionStart <= 4) {
+      e.preventDefault();
+    }
   }}
 />
           </div>
@@ -791,19 +798,25 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
             <Input
   type="tel"
   required
+  inputMode="numeric"
+  pattern="\+229[0-9]{8,10}"
+  title="Format : +229 suivi de 8 à 10 chiffres"
+  maxLength={14}
   value={phone}
   onChange={(e) => {
     let value = e.target.value;
-
-    // Toujours commencer par +229
     if (!value.startsWith("+229")) {
       value = "+229" + value.replace(/^\+?229?/, "");
     }
-
-    // Garder uniquement les chiffres après +229
-    const digits = value.replace("+229", "").replace(/\D/g, "");
-
+    const digits = value.replace("+229", "").replace(/\D/g, "").slice(0, 10);
     setPhone("+229" + digits);
+  }}
+  onKeyDown={(e) => {
+    const input = e.currentTarget;
+    if ((e.key === "Backspace" || e.key === "Delete") &&
+        input.selectionStart !== null && input.selectionStart <= 4) {
+      e.preventDefault();
+    }
   }}
 />
           </div>
