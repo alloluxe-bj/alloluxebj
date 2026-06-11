@@ -178,9 +178,12 @@ function ChatPanel({ conv, me, onBack, onCall }: any) {
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  const [voicePreview, setVoicePreview] = useState<{ blob: Blob; url: string; durationMs: number } | null>(null);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
   const recRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const recStartRef = useRef<number>(0);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const { data: msgs = [] } = useQuery({
@@ -219,14 +222,12 @@ function ChatPanel({ conv, me, onBack, onCall }: any) {
       const mr = new MediaRecorder(stream, { mimeType: "audio/webm" });
       chunksRef.current = [];
       mr.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
-      mr.onstop = async () => {
+      mr.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunksRef.current, { type: "audio/webm" });
         const duration = Date.now() - recStartRef.current;
-        const { path, signedUrl } = await voiceUrlFn({ data: { filename: "note.webm" } });
-        await fetch(signedUrl, { method: "PUT", headers: { "Content-Type": "audio/webm" }, body: blob });
-        await sendMsgFn({ data: { conversationId: conv.id, kind: "voice", voice_path: path, voice_duration_ms: duration } });
-        qc.invalidateQueries({ queryKey: ["messages", conv.id] });
+        const url = URL.createObjectURL(blob);
+        setVoicePreview({ blob, url, durationMs: duration });
       };
       mr.start();
       recRef.current = mr;
@@ -240,6 +241,29 @@ function ChatPanel({ conv, me, onBack, onCall }: any) {
     try { recRef.current?.stop(); } catch {}
     setRecording(false);
   }
+  function discardPreview() {
+    if (voicePreview) URL.revokeObjectURL(voicePreview.url);
+    setVoicePreview(null);
+    setPreviewPlaying(false);
+  }
+  function togglePreview() {
+    const el = previewAudioRef.current;
+    if (!el) return;
+    if (previewPlaying) { el.pause(); setPreviewPlaying(false); }
+    else { el.play().then(() => setPreviewPlaying(true)).catch(() => {}); }
+  }
+  async function sendVoice() {
+    if (!voicePreview) return;
+    try {
+      const { path, signedUrl } = await voiceUrlFn({ data: { filename: "note.webm" } });
+      await fetch(signedUrl, { method: "PUT", headers: { "Content-Type": "audio/webm" }, body: voicePreview.blob });
+      await sendMsgFn({ data: { conversationId: conv.id, kind: "voice", voice_path: path, voice_duration_ms: voicePreview.durationMs } });
+      qc.invalidateQueries({ queryKey: ["messages", conv.id] });
+      discardPreview();
+    } catch (e: any) {
+      notify({ kind: "info", title: "Erreur envoi", body: e.message });
+    }
+  }
 
   if (!conv) return null;
 
@@ -248,14 +272,17 @@ function ChatPanel({ conv, me, onBack, onCall }: any) {
       <div className="flex items-center justify-between p-3 border-b">
         <div className="flex items-center gap-2 min-w-0">
           <button onClick={onBack}><ArrowLeft className="w-5 h-5" /></button>
+          <div className="w-9 h-9 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold">
+            {(conv.title ?? "?").charAt(0).toUpperCase()}
+          </div>
           <div className="min-w-0">
             <div className="font-semibold truncate">{conv.title}</div>
             <div className="text-[11px] text-muted-foreground">{roleLabel(conv.otherRole)}</div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button size="icon" variant="ghost" onClick={() => onCall("audio")}><Phone className="w-5 h-5" /></Button>
-          <Button size="icon" variant="ghost" onClick={() => onCall("video")}><Video className="w-5 h-5" /></Button>
+        <div className="flex items-center gap-1">
+          <Button size="icon" variant="ghost" onClick={() => onCall("audio")} title="Appel audio"><Phone className="w-5 h-5" /></Button>
+          <Button size="icon" variant="ghost" onClick={() => onCall("video")} title="Appel vidéo"><Video className="w-5 h-5" /></Button>
         </div>
       </div>
 
@@ -264,7 +291,7 @@ function ChatPanel({ conv, me, onBack, onCall }: any) {
           const mine = m.sender_id === me?.userId;
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm shadow ${mine ? "bg-primary text-primary-foreground" : "bg-card border"}`}>
+              <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm shadow ${mine ? "bg-primary text-primary-foreground rounded-br-md" : "bg-card border rounded-bl-md"}`}>
                 {m.deleted_at ? (
                   <em className="opacity-70">Message supprimé</em>
                 ) : m.kind === "voice" ? (
@@ -292,22 +319,34 @@ function ChatPanel({ conv, me, onBack, onCall }: any) {
         })}
       </div>
 
-      <div className="p-2 border-t flex items-center gap-2">
-        <Input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={editingId ? "Modifier…" : "Message"}
-          onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) (editingId ? editMut : send).mutate(); }}
-        />
-        {recording ? (
-          <Button size="icon" variant="destructive" onClick={stopRec}><Square className="w-4 h-4" /></Button>
-        ) : (
-          <Button size="icon" variant="ghost" onClick={startRec}><Mic className="w-4 h-4" /></Button>
-        )}
-        <Button size="icon" disabled={!text.trim()} onClick={() => (editingId ? editMut : send).mutate()}>
-          <Send className="w-4 h-4" />
-        </Button>
-      </div>
+      {voicePreview ? (
+        <div className="p-2 border-t flex items-center gap-2 bg-secondary/30">
+          <Button size="icon" variant="ghost" onClick={togglePreview}>
+            {previewPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          </Button>
+          <audio ref={previewAudioRef} src={voicePreview.url} onEnded={() => setPreviewPlaying(false)} className="hidden" />
+          <div className="flex-1 text-sm">🎤 Note vocale · {(voicePreview.durationMs / 1000).toFixed(1)}s</div>
+          <Button size="icon" variant="destructive" onClick={discardPreview} title="Supprimer"><Trash2 className="w-4 h-4" /></Button>
+          <Button size="icon" onClick={sendVoice} title="Envoyer"><Send className="w-4 h-4" /></Button>
+        </div>
+      ) : (
+        <div className="p-2 border-t flex items-center gap-2">
+          <Input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={editingId ? "Modifier…" : "Message"}
+            onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) (editingId ? editMut : send).mutate(); }}
+          />
+          {recording ? (
+            <Button size="icon" variant="destructive" onClick={stopRec} title="Arrêter"><Square className="w-4 h-4" /></Button>
+          ) : (
+            <Button size="icon" variant="ghost" onClick={startRec} title="Enregistrer"><Mic className="w-4 h-4" /></Button>
+          )}
+          <Button size="icon" disabled={!text.trim()} onClick={() => (editingId ? editMut : send).mutate()}>
+            <Send className="w-4 h-4" />
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
