@@ -158,8 +158,14 @@ function MessagesPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-medium truncate">{c.title}</span>
-                        {c.otherRole && (
+                        <span className="font-medium truncate">
+                          {c.type === "group" ? (c.title || `Groupe (${c.members?.length ?? 0})`) : c.title}
+                        </span>
+                        {c.type === "group" ? (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-700 flex items-center gap-1">
+                            <Users className="w-3 h-3" /> {c.members?.length ?? 0}
+                          </span>
+                        ) : c.otherRole && (
                           <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.otherRole)}`}>
                             {roleLabel(c.otherRole)}
                           </span>
