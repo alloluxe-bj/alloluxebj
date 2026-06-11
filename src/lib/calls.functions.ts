@@ -19,6 +19,21 @@ export const startCall = createServerFn({ method: "POST" })
       status: "ringing" as any,
     }).select("id,created_at").single();
     if (error) throw new Error(error.message);
+
+    // Push notify the callee (works even when app is closed)
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { sendWebPushToUser } = await import("./push.server");
+      const { data: caller } = await supabaseAdmin.from("profiles").select("full_name,email").eq("id", userId).maybeSingle();
+      const name = caller?.full_name ?? caller?.email ?? "Appel entrant";
+      await sendWebPushToUser(data.calleeId, {
+        title: `📞 ${name}`,
+        body: data.kind === "video" ? "Appel vidéo entrant" : "Appel entrant",
+        url: "/messages",
+        tag: `call-${call.id}`,
+      });
+    } catch { /* push failure must not break call */ }
+
     return call;
   });
 

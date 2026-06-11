@@ -172,6 +172,26 @@ export const sendMessage = createServerFn({ method: "POST" })
       voice_duration_ms: data.voice_duration_ms ?? null,
     }).select("id,created_at").single();
     if (error) throw new Error(error.message);
+
+    // Fire-and-forget Web Push to other participants
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { sendWebPushToUsers } = await import("./push.server");
+      const [{ data: parts }, { data: sender }] = await Promise.all([
+        supabaseAdmin.from("conversation_participants").select("user_id").eq("conversation_id", data.conversationId),
+        supabaseAdmin.from("profiles").select("full_name,email").eq("id", userId).maybeSingle(),
+      ]);
+      const recipients = (parts ?? []).map((p: any) => p.user_id).filter((id: string) => id !== userId);
+      const name = sender?.full_name ?? sender?.email ?? "Quelqu'un";
+      const body = data.kind === "voice" ? "🎤 Note vocale" : (data.content ?? "");
+      await sendWebPushToUsers(recipients, {
+        title: `💬 ${name}`,
+        body,
+        url: "/messages",
+        tag: `msg-${data.conversationId}`,
+      });
+    } catch { /* push failure must not break send */ }
+
     return m;
   });
 
