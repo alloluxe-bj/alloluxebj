@@ -1,46 +1,57 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
-import { startCall, updateCallStatus, sendSignal } from "@/lib/calls.functions";
-import { createPeer, subscribeSignals, type PeerHandle, type SignalPayload } from "@/lib/webrtc-client";
+import {
+  startCall, setParticipantStatus, endCall, sendSignal, getCallState, addCallParticipant,
+} from "@/lib/calls.functions";
+import { listContacts } from "@/lib/messaging.functions";
+import { createMesh, type MeshHandle, type SignalPayload } from "@/lib/webrtc-client";
 import { Button } from "@/components/ui/button";
-import { Phone, PhoneOff, Video, VideoOff, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
+import {
+  Phone, PhoneOff, Video, VideoOff, Mic, MicOff, Volume2, VolumeX,
+  Users, UserPlus, Circle, StopCircle, X,
+} from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startRingtone, stopRingtone } from "@/lib/ringtone";
 
 export type ActiveCall = {
   role: "caller" | "callee";
   conversationId: string;
-  peerUserId: string;
+  peerUserId?: string;
   peerName: string;
+  inviteeIds?: string[];
   kind: "audio" | "video";
   callId?: string;
 };
 
+/** Listen for any call invitation targeting the current user (handles direct + group). */
 export function useIncomingCallWatcher(userId: string | undefined, onIncoming: (c: ActiveCall) => void) {
   useEffect(() => {
     if (!userId) return;
-    const channel = supabase.channel(`calls-incoming-${userId}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "calls" }, async (payload: any) => {
+    const ch = supabase.channel(`call-invites-${userId}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "call_participants" }, async (payload: any) => {
         const row = payload.new;
-        if (!row || row.callee_id !== userId || row.status !== "ringing") return;
-        const { data: prof } = await supabase.from("profiles").select("full_name,email").eq("id", row.caller_id).maybeSingle();
+        if (!row || row.user_id !== userId || row.status !== "invited") return;
+        const { data: call } = await (supabase as any).from("calls")
+          .select("id,conversation_id,caller_id,kind,is_group,status").eq("id", row.call_id).maybeSingle();
+        if (!call || (call.status !== "ringing" && call.status !== "active")) return;
+        const { data: prof } = await supabase.from("profiles").select("full_name,email").eq("id", call.caller_id).maybeSingle();
         notify({ kind: "assigned", title: "📞 Appel entrant", body: prof?.full_name ?? prof?.email ?? "" });
         onIncoming({
           role: "callee",
-          conversationId: row.conversation_id,
-          peerUserId: row.caller_id,
-          peerName: prof?.full_name ?? prof?.email ?? "Appelant",
-          kind: row.kind,
-          callId: row.id,
+          conversationId: call.conversation_id,
+          peerUserId: call.caller_id,
+          peerName: (call.is_group ? "Appel de groupe – " : "") + (prof?.full_name ?? prof?.email ?? "Appelant"),
+          kind: call.kind,
+          callId: call.id,
         });
       })
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => { supabase.removeChannel(ch); };
   }, [userId, onIncoming]);
 }
 
-function formatDuration(ms: number) {
+function fmt(ms: number) {
   const s = Math.floor(ms / 1000);
   const m = Math.floor(s / 60);
   const r = s % 60;
@@ -49,8 +60,12 @@ function formatDuration(ms: number) {
 
 export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; onClose: () => void }) {
   const startFn = useServerFn(startCall);
-  const statusFn = useServerFn(updateCallStatus);
+  const partFn = useServerFn(setParticipantStatus);
+  const endFn = useServerFn(endCall);
   const signalFn = useServerFn(sendSignal);
+  const stateFn = useServerFn(getCallState);
+  const addFn = useServerFn(addCallParticipant);
+  const contactsFn = useServerFn(listContacts);
 
   const [callId, setCallId] = useState<string | null>(call.callId ?? null);
   const [phase, setPhase] = useState<"ringing" | "active" | "ended">("ringing");
@@ -58,34 +73,38 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
   const [videoOff, setVideoOff] = useState(false);
   const [speaker, setSpeaker] = useState(true);
   const [duration, setDuration] = useState(0);
+  const [participants, setParticipants] = useState<any[]>([]);
+  const [showAdd, setShowAdd] = useState(false);
+  const [contacts, setContacts] = useState<any[]>([]);
+  const [recording, setRecording] = useState(false);
   const startedAtRef = useRef<number | null>(null);
+  const recRef = useRef<MediaRecorder | null>(null);
+  const recChunksRef = useRef<Blob[]>([]);
 
-  const peerRef = useRef<PeerHandle | null>(null);
+  const meshRef = useRef<MeshHandle | null>(null);
+  const [, force] = useState(0);
+  const refresh = () => force((n) => n + 1);
+
   const localVideoRef = useRef<HTMLVideoElement>(null);
-  const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
 
-  // Ringtone on entry, stop when active/ended
+  // Ringtone
   useEffect(() => {
     if (phase === "ringing") startRingtone(call.role === "callee" ? "incoming" : "outgoing");
     else stopRingtone();
     return () => stopRingtone();
   }, [phase, call.role]);
 
-  // Duration timer
-  useEffect(() => {
-    if (phase !== "active") return;
-    startedAtRef.current = startedAtRef.current ?? Date.now();
-    const t = setInterval(() => setDuration(Date.now() - (startedAtRef.current ?? Date.now())), 500);
-    return () => clearInterval(t);
-  }, [phase]);
-
-  // Caller: create call row immediately
+  // Caller: create the call row on mount
   useEffect(() => {
     if (call.role !== "caller" || callId) return;
     (async () => {
       try {
-        const c = await startFn({ data: { conversationId: call.conversationId, calleeId: call.peerUserId, kind: call.kind } });
+        const invitees = call.inviteeIds && call.inviteeIds.length
+          ? call.inviteeIds
+          : (call.peerUserId ? [call.peerUserId] : []);
+        if (invitees.length === 0) { onClose(); return; }
+        const c = await startFn({ data: { conversationId: call.conversationId, calleeIds: invitees, kind: call.kind } });
         setCallId(c.id);
       } catch (e: any) {
         notify({ kind: "info", title: "Erreur", body: e.message });
@@ -94,114 +113,133 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
     })();
   }, [call.role]);
 
-  // WebRTC + signaling
+  // Caller starts in "active" right away (they have joined themselves). For callee we wait for accept.
   useEffect(() => {
-    if (!callId || !me?.userId) return;
+    if (call.role === "caller" && callId && phase === "ringing") {
+      // wait until first callee accepts → status="active" via setParticipantStatus side-effect
+    }
+  }, [callId]);
+
+  // Watch call + participants
+  useEffect(() => {
+    if (!callId) return;
+    let cancelled = false;
+
+    async function refreshState() {
+      const s = await stateFn({ data: { callId: callId! } });
+      if (cancelled) return;
+      setParticipants(s.participants ?? []);
+      if (s.call?.status === "active" && phase === "ringing") setPhase("active");
+      if (s.call?.status === "ended" || s.call?.status === "missed" || s.call?.status === "declined") {
+        setPhase("ended"); setTimeout(onClose, 600);
+      }
+      if (s.call?.started_at && !startedAtRef.current) {
+        startedAtRef.current = new Date(s.call.started_at).getTime();
+      }
+    }
+    refreshState();
+
+    const ch1 = supabase.channel(`call-${callId}-state`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "call_participants", filter: `call_id=eq.${callId}` }, refreshState)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "calls", filter: `id=eq.${callId}` }, refreshState)
+      .subscribe();
+    return () => { cancelled = true; supabase.removeChannel(ch1); };
+  }, [callId, phase]);
+
+  // Duration timer (synchronized via started_at)
+  useEffect(() => {
+    if (phase !== "active") return;
+    const t = setInterval(() => {
+      if (startedAtRef.current) setDuration(Date.now() - startedAtRef.current);
+    }, 500);
+    return () => clearInterval(t);
+  }, [phase]);
+
+  // Mesh + signaling once we are joined
+  const joinedSelf = phase === "active" && (call.role === "caller" || phase === "active");
+  useEffect(() => {
+    if (!callId || !me?.userId || phase !== "active" || meshRef.current) return;
     let cancelled = false;
     let unsub: (() => void) | undefined;
-    let statusCh: any = null;
-
     (async () => {
       try {
-        const peer = await createPeer({
+        const mesh = await createMesh({
           withVideo: call.kind === "video",
-          onIce: (cand) => signalFn({ data: { callId, toUser: call.peerUserId, payload: { type: "ice", candidate: cand } } }),
-          onTrack: (stream) => {
-            if (remoteVideoRef.current) remoteVideoRef.current.srcObject = stream;
-            if (remoteAudioRef.current) remoteAudioRef.current.srcObject = stream;
-          },
+          selfId: me.userId,
+          callId,
+          sendSignal: async (toUser, payload) => { await signalFn({ data: { callId, toUser, payload } }); },
+          onRemoteUpdate: refresh,
         });
-        if (cancelled) { peer.close(); return; }
-        peerRef.current = peer;
-        if (localVideoRef.current) localVideoRef.current.srcObject = peer.localStream;
+        if (cancelled) { mesh.close(); return; }
+        meshRef.current = mesh;
+        if (localVideoRef.current) localVideoRef.current.srcObject = mesh.localStream;
 
-        unsub = subscribeSignals(callId, me.userId, async (payload: SignalPayload) => {
-          const pc = peer.pc;
-          if (payload.type === "offer") {
-            await pc.setRemoteDescription(payload.sdp);
-            const answer = await pc.createAnswer();
-            await pc.setLocalDescription(answer);
-            await signalFn({ data: { callId, toUser: call.peerUserId, payload: { type: "answer", sdp: answer } } });
-          } else if (payload.type === "answer") {
-            await pc.setRemoteDescription(payload.sdp);
-          } else if (payload.type === "ice") {
-            try { await pc.addIceCandidate(payload.candidate); } catch {}
-          }
-        });
-
-        // Watch call status changes
-        statusCh = supabase.channel(`call-status-${callId}`)
-          .on("postgres_changes", { event: "UPDATE", schema: "public", table: "calls", filter: `id=eq.${callId}` }, async (payload: any) => {
+        // Subscribe to signals
+        const channel = supabase.channel(`call:${callId}:${me.userId}`)
+          .on("postgres_changes", {
+            event: "INSERT", schema: "public", table: "call_signals", filter: `call_id=eq.${callId}`,
+          }, (payload: any) => {
             const row = payload.new;
-            if (row.status === "active") {
-              if (call.role === "caller" && peer.pc.signalingState === "stable") {
-                const offer = await peer.pc.createOffer();
-                await peer.pc.setLocalDescription(offer);
-                await signalFn({ data: { callId, toUser: call.peerUserId, payload: { type: "offer", sdp: offer } } });
-              }
-              setPhase("active");
-            } else if (row.status === "declined" || row.status === "ended" || row.status === "missed") {
-              setPhase("ended");
-              setTimeout(onClose, 600);
-            }
+            if (!row || row.to_user !== me.userId) return;
+            mesh.handleSignal(row.from_user, row.payload as SignalPayload);
           })
           .subscribe();
+        unsub = () => supabase.removeChannel(channel);
       } catch (e: any) {
-        notify({ kind: "info", title: "Erreur appel", body: e.message });
+        notify({ kind: "info", title: "Erreur média", body: e.message });
         onClose();
       }
     })();
+    return () => { cancelled = true; unsub?.(); meshRef.current?.close(); meshRef.current = null; };
+  }, [callId, me?.userId, phase]);
 
-    return () => {
-      cancelled = true;
-      unsub?.();
-      if (statusCh) supabase.removeChannel(statusCh);
-      peerRef.current?.close();
-      peerRef.current = null;
-    };
-  }, [callId, me?.userId]);
+  // Add/remove peers based on participants joined status
+  useEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh || !me?.userId) return;
+    const joinedOthers = participants.filter((p) => p.user_id !== me.userId && p.status === "joined").map((p) => p.user_id);
+    // Add missing
+    joinedOthers.forEach((id) => { if (!mesh.peers.has(id)) mesh.addPeer(id); });
+    // Remove gone
+    Array.from(mesh.peers.keys()).forEach((id) => { if (!joinedOthers.includes(id)) mesh.removePeer(id); });
+  }, [participants, me?.userId]);
 
-  // Auto-miss after 30s ringing (caller side only)
+  // Caller: auto-miss after 30s if no acceptance
   useEffect(() => {
     if (call.role !== "caller" || phase !== "ringing" || !callId) return;
     const t = setTimeout(async () => {
-      try { await statusFn({ data: { callId, status: "missed" } }); } catch {}
-      setPhase("ended");
-      setTimeout(onClose, 400);
+      // mark all still-invited as missed
+      await endFn({ data: { callId } });
+      setPhase("ended"); setTimeout(onClose, 400);
     }, 30000);
     return () => clearTimeout(t);
   }, [phase, callId, call.role]);
 
+  // Detect caller→active transition: as soon as any callee joins, the server sets call.status=active
+  // Watched by refreshState above.
+
   async function accept() {
     if (!callId) return;
-    await statusFn({ data: { callId, status: "active" } });
+    await partFn({ data: { callId, status: "joined" } });
     setPhase("active");
   }
   async function decline() {
-    if (callId) await statusFn({ data: { callId, status: "declined" } });
+    if (callId) await partFn({ data: { callId, status: "declined" } });
     setPhase("ended"); setTimeout(onClose, 200);
   }
   async function hangup() {
-    if (callId) await statusFn({ data: { callId, status: "ended" } });
+    if (!callId) { onClose(); return; }
+    await partFn({ data: { callId, status: "left" } });
     setPhase("ended"); setTimeout(onClose, 200);
   }
-  function toggleMute() {
-    const tracks = peerRef.current?.localStream.getAudioTracks() ?? [];
-    tracks.forEach((t) => (t.enabled = !t.enabled));
-    setMuted((m) => !m);
-  }
-  function toggleVideo() {
-    const tracks = peerRef.current?.localStream.getVideoTracks() ?? [];
-    tracks.forEach((t) => (t.enabled = !t.enabled));
-    setVideoOff((v) => !v);
-  }
+
+  function toggleMute() { const m = !muted; setMuted(m); meshRef.current?.setMuted(m); }
+  function toggleVideo() { const v = !videoOff; setVideoOff(v); meshRef.current?.setVideoOff(v); }
   async function toggleSpeaker() {
-    const next = !speaker;
-    setSpeaker(next);
-    const el = remoteAudioRef.current ?? remoteVideoRef.current;
+    const next = !speaker; setSpeaker(next);
+    const el = remoteAudioRef.current;
     if (!el) return;
     el.volume = next ? 1 : 0.3;
-    // Try selecting speaker sink if supported
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const out = devices.find((d) => d.kind === "audiooutput" && (next ? /speaker|haut/i.test(d.label) : /earpiece|écouteur/i.test(d.label)));
@@ -209,19 +247,83 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
     } catch {}
   }
 
+  function toggleRecord() {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    if (recording) {
+      try { recRef.current?.stop(); } catch {}
+      setRecording(false);
+      return;
+    }
+    try {
+      // Mix local + remote audio tracks
+      const ctx = new AudioContext();
+      const dest = ctx.createMediaStreamDestination();
+      const mix = (s: MediaStream) => {
+        s.getAudioTracks().forEach((t) => {
+          try { ctx.createMediaStreamSource(new MediaStream([t])).connect(dest); } catch {}
+        });
+      };
+      mix(mesh.localStream);
+      mesh.peers.forEach(({ stream }) => mix(stream));
+      const mr = new MediaRecorder(dest.stream, { mimeType: "audio/webm" });
+      recChunksRef.current = [];
+      mr.ondataavailable = (e) => { if (e.data.size) recChunksRef.current.push(e.data); };
+      mr.onstop = () => {
+        const blob = new Blob(recChunksRef.current, { type: "audio/webm" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = `appel-${Date.now()}.webm`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      };
+      mr.start();
+      recRef.current = mr;
+      setRecording(true);
+    } catch (e: any) {
+      notify({ kind: "info", title: "Enregistrement impossible", body: e.message });
+    }
+  }
+
+  async function openAdd() {
+    if (!contacts.length) {
+      const c = await contactsFn();
+      setContacts(c);
+    }
+    setShowAdd(true);
+  }
+
+  async function invite(userId: string) {
+    if (!callId) return;
+    try {
+      await addFn({ data: { callId, userId } });
+      setShowAdd(false);
+    } catch (e: any) {
+      notify({ kind: "info", title: "Erreur", body: e.message });
+    }
+  }
+
+  const joined = participants.filter((p) => p.status === "joined");
+  const isGroup = participants.length > 2;
+  const remoteJoined = joined.filter((p) => p.user_id !== me?.userId);
+  const showAcceptDecline = phase === "ringing" && call.role === "callee";
+
   return (
-    <div className="fixed inset-0 z-50 bg-gradient-to-b from-slate-900 to-black flex flex-col items-center justify-between p-6 text-white">
-      <div className="text-center mt-8">
-        <div className="text-sm opacity-70 uppercase tracking-wider">
+    <div className="fixed inset-0 z-50 bg-gradient-to-b from-slate-900 to-black flex flex-col text-white">
+      {/* Header */}
+      <div className="text-center pt-8 pb-4">
+        <div className="text-xs uppercase opacity-70 tracking-wider">
           {phase === "ringing" ? (call.role === "caller" ? "Appel sortant…" : "Appel entrant") : phase === "active" ? "En communication" : "Terminé"}
         </div>
-        <div className="text-3xl font-bold mt-3">{call.peerName}</div>
-        <div className="text-sm opacity-70 mt-1">{call.kind === "video" ? "Vidéo" : "Audio"}</div>
+        <div className="text-2xl font-bold mt-2 px-4">
+          {isGroup ? `Appel de groupe (${joined.length})` : call.peerName}
+        </div>
+        <div className="text-xs opacity-70 mt-1">{call.kind === "video" ? "Vidéo" : "Audio"}</div>
         {phase === "active" && (
-          <div className="text-2xl font-mono mt-4 tabular-nums">{formatDuration(duration)}</div>
+          <div className="text-2xl font-mono mt-3 tabular-nums">{fmt(duration)}</div>
         )}
         {phase === "ringing" && (
-          <div className="flex justify-center gap-1 mt-6">
+          <div className="flex justify-center gap-1 mt-4">
             {[0, 1, 2].map((i) => (
               <span key={i} className="w-2 h-2 rounded-full bg-white/80 animate-pulse" style={{ animationDelay: `${i * 150}ms` }} />
             ))}
@@ -229,22 +331,54 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
         )}
       </div>
 
-      {call.kind === "video" ? (
-        <div className="relative w-full max-w-md aspect-[3/4] bg-black rounded-xl overflow-hidden shadow-2xl">
-          <video ref={remoteVideoRef} autoPlay playsInline className="w-full h-full object-cover" />
-          <video ref={localVideoRef} autoPlay playsInline muted className="absolute bottom-2 right-2 w-24 h-32 rounded-lg border-2 border-white object-cover" />
-        </div>
-      ) : (
-        <div className="flex items-center justify-center">
-          <div className="w-32 h-32 rounded-full bg-white/10 flex items-center justify-center text-5xl font-bold">
-            {call.peerName.charAt(0).toUpperCase()}
+      {/* Streams */}
+      <div className="flex-1 overflow-auto p-3">
+        {call.kind === "video" && phase === "active" ? (
+          <div className={`grid gap-2 ${remoteJoined.length <= 1 ? "grid-cols-1" : remoteJoined.length <= 4 ? "grid-cols-2" : "grid-cols-3"}`}>
+            {remoteJoined.map((p) => (
+              <RemoteTile key={p.user_id} userId={p.user_id} name={p.name} mesh={meshRef.current} />
+            ))}
+            <div className="relative bg-black rounded-lg overflow-hidden aspect-video">
+              <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+              <div className="absolute bottom-1 left-1 text-[10px] bg-black/50 px-1.5 py-0.5 rounded">Moi</div>
+            </div>
           </div>
-        </div>
-      )}
-      <audio ref={remoteAudioRef} autoPlay />
+        ) : (
+          <div className="flex flex-col items-center justify-center h-full gap-4">
+            {isGroup ? (
+              <div className="flex flex-wrap justify-center gap-3 max-w-md">
+                {joined.map((p) => (
+                  <div key={p.user_id} className="flex flex-col items-center">
+                    <div className="w-16 h-16 rounded-full bg-white/10 flex items-center justify-center text-2xl font-bold">
+                      {(p.name ?? "?").charAt(0).toUpperCase()}
+                    </div>
+                    <div className="text-xs mt-1 max-w-[80px] truncate">{p.user_id === me?.userId ? "Moi" : p.name}</div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="w-32 h-32 rounded-full bg-white/10 flex items-center justify-center text-5xl font-bold">
+                {(call.peerName ?? "?").charAt(0).toUpperCase()}
+              </div>
+            )}
+            {phase === "active" && joined.length < participants.length && (
+              <div className="text-xs opacity-60">
+                En attente : {participants.filter((p) => p.status === "invited").map((p) => p.name).join(", ")}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
-      <div className="flex items-center gap-4 mb-8">
-        {phase === "ringing" && call.role === "callee" ? (
+      <audio ref={remoteAudioRef} autoPlay />
+      {/* Hidden audio sinks attaching remote streams (always-on) */}
+      {phase === "active" && Array.from(meshRef.current?.peers.entries() ?? []).map(([id, p]) => (
+        <RemoteAudio key={id} stream={p.stream} volume={speaker ? 1 : 0.3} />
+      ))}
+
+      {/* Controls */}
+      <div className="flex flex-wrap items-center justify-center gap-3 px-4 pb-8 pt-4 bg-black/40">
+        {showAcceptDecline ? (
           <>
             <Button size="icon" variant="destructive" className="rounded-full w-16 h-16" onClick={decline}>
               <PhoneOff className="w-6 h-6" />
@@ -266,6 +400,12 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
                 {videoOff ? <VideoOff /> : <Video />}
               </Button>
             )}
+            <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={openAdd} title="Ajouter">
+              <UserPlus />
+            </Button>
+            <Button size="icon" variant={recording ? "destructive" : "secondary"} className="rounded-full w-12 h-12" onClick={toggleRecord} title={recording ? "Arrêter l'enregistrement" : "Enregistrer"}>
+              {recording ? <StopCircle /> : <Circle />}
+            </Button>
             <Button size="icon" variant="destructive" className="rounded-full w-14 h-14" onClick={hangup}>
               <PhoneOff />
             </Button>
@@ -276,6 +416,45 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
           </Button>
         )}
       </div>
+
+      {/* Add participant modal */}
+      {showAdd && (
+        <div className="fixed inset-0 z-[60] bg-black/70 flex items-end sm:items-center justify-center" onClick={() => setShowAdd(false)}>
+          <div className="bg-background text-foreground w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[70vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold flex items-center gap-2"><Users className="w-4 h-4" /> Ajouter à l'appel</h2>
+              <button onClick={() => setShowAdd(false)}><X className="w-5 h-5" /></button>
+            </div>
+            <div className="space-y-1">
+              {contacts.filter((c) => !participants.some((p) => p.user_id === c.id)).map((c) => (
+                <button key={c.id} onClick={() => invite(c.id)}
+                  className="w-full text-left p-3 rounded-lg hover:bg-accent">{c.name}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+function RemoteTile({ userId, name, mesh }: { userId: string; name: string; mesh: MeshHandle | null }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (!mesh || !ref.current) return;
+    const s = mesh.getRemoteStream(userId);
+    if (s) ref.current.srcObject = s;
+  });
+  return (
+    <div className="relative bg-black rounded-lg overflow-hidden aspect-video">
+      <video ref={ref} autoPlay playsInline className="w-full h-full object-cover" />
+      <div className="absolute bottom-1 left-1 text-[10px] bg-black/50 px-1.5 py-0.5 rounded">{name}</div>
+    </div>
+  );
+}
+
+function RemoteAudio({ stream, volume }: { stream: MediaStream; volume: number }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  useEffect(() => { if (ref.current) { ref.current.srcObject = stream; ref.current.volume = volume; } }, [stream, volume]);
+  return <audio ref={ref} autoPlay />;
 }

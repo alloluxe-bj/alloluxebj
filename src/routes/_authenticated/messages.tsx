@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   Send, Mic, Square, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X, Play, Pause,
+  Users, PhoneMissed, PhoneCall,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startOutgoingCall } from "@/components/GlobalCallProvider";
@@ -57,8 +58,9 @@ function MessagesPage() {
 
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [showContacts, setShowContacts] = useState(false);
+  const [groupMode, setGroupMode] = useState(false);
+  const [groupSel, setGroupSel] = useState<Set<string>>(new Set());
 
-  // Realtime: new messages -> refresh list + notify if not in current conv
   useEffect(() => {
     if (!me?.userId) return;
     const ch = supabase.channel("messages-feed")
@@ -68,7 +70,7 @@ function MessagesPage() {
         qc.invalidateQueries({ queryKey: ["conversations"] });
         if (m.conversation_id === activeConvId) {
           qc.invalidateQueries({ queryKey: ["messages", m.conversation_id] });
-        } else if (m.sender_id !== me.userId) {
+        } else if (m.sender_id !== me.userId && m.kind !== "call") {
           notify({ kind: "info", title: "💬 Nouveau message", body: m.kind === "voice" ? "Note vocale" : (m.content ?? "") });
         }
       })
@@ -86,6 +88,26 @@ function MessagesPage() {
   });
 
   const activeConv = convs.find((c: any) => c.id === activeConvId);
+
+  function toggleGroupPick(id: string) {
+    const s = new Set(groupSel);
+    s.has(id) ? s.delete(id) : s.add(id);
+    setGroupSel(s);
+  }
+
+  function startGroupCall(kind: "audio" | "video") {
+    if (!activeConv || groupSel.size === 0) return;
+    const ids = Array.from(groupSel);
+    startOutgoingCall({
+      role: "caller",
+      conversationId: activeConv.id,
+      inviteeIds: ids,
+      peerName: `Appel de groupe (${ids.length})`,
+      kind,
+    });
+    setGroupSel(new Set());
+    setGroupMode(false);
+  }
 
   return (
     <div className="space-y-4">
@@ -105,20 +127,29 @@ function MessagesPage() {
           ) : (
             convs.map((c: any) => (
               <button key={c.id} onClick={() => setActiveConvId(c.id)}
-                className="w-full text-left bg-card rounded-lg p-3 border shadow-sm hover:bg-accent/40 transition">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-medium truncate">{c.title}</span>
-                    {c.otherRole && (
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.otherRole)}`}>
-                        {roleLabel(c.otherRole)}
-                      </span>
-                    )}
-                  </div>
-                  {c.unread > 0 && <Badge className="bg-primary text-primary-foreground">{c.unread}</Badge>}
+                className="w-full text-left bg-card rounded-xl p-3 border shadow-sm hover:bg-accent/40 transition flex items-center gap-3">
+                <div className="w-11 h-11 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold text-lg shrink-0">
+                  {(c.title ?? "?").charAt(0).toUpperCase()}
                 </div>
-                <div className="text-xs text-muted-foreground truncate mt-1">
-                  {c.lastMessage ? (c.lastMessage.kind === "voice" ? "🎤 Note vocale" : c.lastMessage.content) : "—"}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-medium truncate">{c.title}</span>
+                      {c.otherRole && (
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.otherRole)}`}>
+                          {roleLabel(c.otherRole)}
+                        </span>
+                      )}
+                    </div>
+                    {c.unread > 0 && <Badge className="bg-primary text-primary-foreground">{c.unread}</Badge>}
+                  </div>
+                  <div className="text-xs text-muted-foreground truncate mt-0.5">
+                    {c.lastMessage ? (
+                      c.lastMessage.kind === "voice" ? "🎤 Note vocale"
+                      : c.lastMessage.kind === "call" ? `📞 ${c.lastMessage.content}`
+                      : c.lastMessage.content
+                    ) : "—"}
+                  </div>
                 </div>
               </button>
             ))
@@ -128,7 +159,13 @@ function MessagesPage() {
         <ChatPanel
           conv={activeConv}
           me={me}
-          onBack={() => setActiveConvId(null)}
+          contacts={contacts}
+          groupMode={groupMode}
+          groupSel={groupSel}
+          onToggleGroupMode={() => { setGroupMode((g) => !g); setGroupSel(new Set()); }}
+          onTogglePick={toggleGroupPick}
+          onStartGroupCall={startGroupCall}
+          onBack={() => { setActiveConvId(null); setGroupMode(false); setGroupSel(new Set()); }}
           onCall={(kind: "audio" | "video") => {
             if (!activeConv?.otherId) return;
             startOutgoingCall({
@@ -166,7 +203,10 @@ function MessagesPage() {
   );
 }
 
-function ChatPanel({ conv, me, onBack, onCall }: any) {
+function ChatPanel({
+  conv, me, contacts, onBack, onCall,
+  groupMode, groupSel, onToggleGroupMode, onTogglePick, onStartGroupCall,
+}: any) {
   const qc = useQueryClient();
   const listMsgsFn = useServerFn(listMessages);
   const sendMsgFn = useServerFn(sendMessage);
@@ -237,14 +277,10 @@ function ChatPanel({ conv, me, onBack, onCall }: any) {
       notify({ kind: "info", title: "Micro inaccessible", body: e.message });
     }
   }
-  function stopRec() {
-    try { recRef.current?.stop(); } catch {}
-    setRecording(false);
-  }
+  function stopRec() { try { recRef.current?.stop(); } catch {} setRecording(false); }
   function discardPreview() {
     if (voicePreview) URL.revokeObjectURL(voicePreview.url);
-    setVoicePreview(null);
-    setPreviewPlaying(false);
+    setVoicePreview(null); setPreviewPlaying(false);
   }
   function togglePreview() {
     const el = previewAudioRef.current;
@@ -260,19 +296,18 @@ function ChatPanel({ conv, me, onBack, onCall }: any) {
       await sendMsgFn({ data: { conversationId: conv.id, kind: "voice", voice_path: path, voice_duration_ms: voicePreview.durationMs } });
       qc.invalidateQueries({ queryKey: ["messages", conv.id] });
       discardPreview();
-    } catch (e: any) {
-      notify({ kind: "info", title: "Erreur envoi", body: e.message });
-    }
+    } catch (e: any) { notify({ kind: "info", title: "Erreur envoi", body: e.message }); }
   }
 
   if (!conv) return null;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-220px)] bg-card border rounded-lg shadow-sm overflow-hidden">
-      <div className="flex items-center justify-between p-3 border-b">
+    <div className="flex flex-col h-[calc(100vh-180px)] bg-card border rounded-xl shadow-sm overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between p-3 border-b bg-card">
         <div className="flex items-center gap-2 min-w-0">
-          <button onClick={onBack}><ArrowLeft className="w-5 h-5" /></button>
-          <div className="w-9 h-9 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold">
+          <button onClick={onBack} className="p-1 hover:bg-accent rounded"><ArrowLeft className="w-5 h-5" /></button>
+          <div className="w-10 h-10 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold">
             {(conv.title ?? "?").charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0">
@@ -283,11 +318,50 @@ function ChatPanel({ conv, me, onBack, onCall }: any) {
         <div className="flex items-center gap-1">
           <Button size="icon" variant="ghost" onClick={() => onCall("audio")} title="Appel audio"><Phone className="w-5 h-5" /></Button>
           <Button size="icon" variant="ghost" onClick={() => onCall("video")} title="Appel vidéo"><Video className="w-5 h-5" /></Button>
+          <Button size="icon" variant={groupMode ? "default" : "ghost"} onClick={onToggleGroupMode} title="Appel de groupe">
+            <Users className="w-5 h-5" />
+          </Button>
         </div>
       </div>
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2 bg-secondary/20">
+      {/* Group mode picker */}
+      {groupMode && (
+        <div className="border-b p-3 bg-secondary/30 space-y-2">
+          <div className="text-xs font-medium">Sélectionne les participants ({groupSel.size}) :</div>
+          <div className="flex flex-wrap gap-1.5 max-h-32 overflow-auto">
+            {contacts.map((c: any) => (
+              <button key={c.id} onClick={() => onTogglePick(c.id)}
+                className={`text-xs px-2 py-1 rounded-full border ${groupSel.has(c.id) ? "bg-primary text-primary-foreground border-primary" : "bg-card"}`}>
+                {c.name}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <Button size="sm" disabled={groupSel.size === 0} onClick={() => onStartGroupCall("audio")}>
+              <Phone className="w-4 h-4 mr-1" /> Audio
+            </Button>
+            <Button size="sm" disabled={groupSel.size === 0} onClick={() => onStartGroupCall("video")}>
+              <Video className="w-4 h-4 mr-1" /> Vidéo
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Messages */}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-secondary/10 to-secondary/30">
         {msgs.map((m: any) => {
+          if (m.kind === "call") {
+            const missed = (m.content ?? "").toLowerCase().includes("manqué");
+            return (
+              <div key={m.id} className="flex justify-center">
+                <div className={`text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5 ${missed ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>
+                  {missed ? <PhoneMissed className="w-3 h-3" /> : <PhoneCall className="w-3 h-3" />}
+                  <span>{m.content}</span>
+                  <span className="opacity-60">· {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                </div>
+              </div>
+            );
+          }
           const mine = m.sender_id === me?.userId;
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
@@ -330,7 +404,7 @@ function ChatPanel({ conv, me, onBack, onCall }: any) {
           <Button size="icon" onClick={sendVoice} title="Envoyer"><Send className="w-4 h-4" /></Button>
         </div>
       ) : (
-        <div className="p-2 border-t flex items-center gap-2">
+        <div className="p-2 border-t flex items-center gap-2 bg-card">
           <Input
             value={text}
             onChange={(e) => setText(e.target.value)}

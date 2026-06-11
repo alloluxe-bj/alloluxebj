@@ -14,6 +14,41 @@ export type Database = {
   }
   public: {
     Tables: {
+      call_participants: {
+        Row: {
+          call_id: string
+          created_at: string
+          joined_at: string | null
+          left_at: string | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          call_id: string
+          created_at?: string
+          joined_at?: string | null
+          left_at?: string | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          call_id?: string
+          created_at?: string
+          joined_at?: string | null
+          left_at?: string | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "call_participants_call_id_fkey"
+            columns: ["call_id"]
+            isOneToOne: false
+            referencedRelation: "calls"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       call_signals: {
         Row: {
           call_id: string
@@ -51,34 +86,37 @@ export type Database = {
       }
       calls: {
         Row: {
-          callee_id: string
+          callee_id: string | null
           caller_id: string
           conversation_id: string
           created_at: string
           ended_at: string | null
           id: string
+          is_group: boolean
           kind: Database["public"]["Enums"]["call_kind"]
           started_at: string | null
           status: Database["public"]["Enums"]["call_status"]
         }
         Insert: {
-          callee_id: string
+          callee_id?: string | null
           caller_id: string
           conversation_id: string
           created_at?: string
           ended_at?: string | null
           id?: string
+          is_group?: boolean
           kind?: Database["public"]["Enums"]["call_kind"]
           started_at?: string | null
           status?: Database["public"]["Enums"]["call_status"]
         }
         Update: {
-          callee_id?: string
+          callee_id?: string | null
           caller_id?: string
           conversation_id?: string
           created_at?: string
           ended_at?: string | null
           id?: string
+          is_group?: boolean
           kind?: Database["public"]["Enums"]["call_kind"]
           started_at?: string | null
           status?: Database["public"]["Enums"]["call_status"]
@@ -286,6 +324,7 @@ export type Database = {
       }
       messages: {
         Row: {
+          call_id: string | null
           content: string | null
           conversation_id: string
           created_at: string
@@ -298,6 +337,7 @@ export type Database = {
           voice_url: string | null
         }
         Insert: {
+          call_id?: string | null
           content?: string | null
           conversation_id: string
           created_at?: string
@@ -310,6 +350,7 @@ export type Database = {
           voice_url?: string | null
         }
         Update: {
+          call_id?: string | null
           content?: string | null
           conversation_id?: string
           created_at?: string
@@ -322,6 +363,13 @@ export type Database = {
           voice_url?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "messages_call_id_fkey"
+            columns: ["call_id"]
+            isOneToOne: false
+            referencedRelation: "calls"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "messages_conversation_id_fkey"
             columns: ["conversation_id"]
@@ -576,7 +624,7 @@ export type Database = {
       call_kind: "audio" | "video"
       call_status: "ringing" | "active" | "ended" | "missed" | "declined"
       conversation_type: "direct" | "group"
-      message_kind: "text" | "voice" | "system"
+      message_kind: "text" | "voice" | "system" | "call"
       profile_status: "pending" | "approved" | "rejected"
       sale_status:
         | "programmee"
@@ -719,7 +767,7 @@ export const Constants = {
       call_kind: ["audio", "video"],
       call_status: ["ringing", "active", "ended", "missed", "declined"],
       conversation_type: ["direct", "group"],
-      message_kind: ["text", "voice", "system"],
+      message_kind: ["text", "voice", "system", "call"],
       profile_status: ["pending", "approved", "rejected"],
       sale_status: [
         "programmee",

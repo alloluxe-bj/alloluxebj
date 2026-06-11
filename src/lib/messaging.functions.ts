@@ -130,9 +130,9 @@ export const listMessages = createServerFn({ method: "POST" })
   .inputValidator((i) => z.object({ conversationId: z.string().uuid(), limit: z.number().int().min(1).max(200).default(100) }).parse(i))
   .handler(async ({ context, data }) => {
     const { supabase } = context;
-    const { data: msgs, error } = await supabase
+    const { data: msgs, error } = await (supabase as any)
       .from("messages")
-      .select("id,conversation_id,sender_id,kind,content,voice_url,voice_duration_ms,edited_at,deleted_at,created_at")
+      .select("id,conversation_id,sender_id,kind,content,voice_url,voice_duration_ms,edited_at,deleted_at,created_at,call_id")
       .eq("conversation_id", data.conversationId)
       .order("created_at", { ascending: true })
       .limit(data.limit);
