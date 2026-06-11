@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   listConversations, openDirectConversation, openGroupConversation, listContacts,
   listMessages, sendMessage, editMessage, deleteMessage, markRead,
-  getVoiceUploadUrl, hideConversation,
+  getVoiceUploadUrl, getChatMediaUploadUrl, hideConversation,
 } from "@/lib/messaging.functions";
 import { getMe } from "@/lib/auth.functions";
 import { Button } from "@/components/ui/button";
@@ -14,11 +14,12 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   Send, Mic, Square, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X, Play, Pause,
-  Users, PhoneMissed, PhoneCall, PhoneIncoming, PhoneOutgoing,
+  Users, PhoneMissed, PhoneCall, PhoneIncoming, PhoneOutgoing, Image as ImageIcon, Smile,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startOutgoingCall } from "@/components/GlobalCallProvider";
 import { formatLastSeen as formatLastSeenInline } from "@/components/Presence";
+import { VoicePlayer, ImageBubble, StickerBubble, StickerPicker } from "@/components/ChatMedia";
 
 export const Route = createFileRoute("/_authenticated/messages")({
   ssr: false,
