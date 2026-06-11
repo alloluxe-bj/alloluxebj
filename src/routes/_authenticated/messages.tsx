@@ -404,8 +404,14 @@ function ChatPanel({
             {(conv.title ?? "?").charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0">
-            <div className="font-semibold truncate">{conv.title}</div>
-            <div className="text-[11px] text-muted-foreground">{roleLabel(conv.otherRole)}</div>
+            <div className="font-semibold truncate">
+              {conv.type === "group" ? (conv.title || `Groupe (${conv.members?.length ?? 0})`) : conv.title}
+            </div>
+            <div className="text-[11px] text-muted-foreground truncate">
+              {conv.type === "group"
+                ? (conv.members ?? []).map((m: any) => m.name).join(", ")
+                : roleLabel(conv.otherRole)}
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-1">
