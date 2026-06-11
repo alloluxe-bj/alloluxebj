@@ -115,14 +115,24 @@ export async function createMesh(opts: {
   function mkPeer(remoteUserId: string) {
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     const stream = new MediaStream();
-    localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+    localStream.getTracks().forEach((t) => {
+      const sender = pc.addTrack(t, localStream);
+      logCall("addTrack →", remoteUserId, t.kind, "enabled=", t.enabled, "sender?", !!sender);
+    });
     pc.ontrack = (e) => {
-      e.streams[0].getTracks().forEach((t) => { if (!stream.getTracks().includes(t)) stream.addTrack(t); });
+      logCall("ontrack ←", remoteUserId, e.track.kind, "streams=", e.streams.length);
+      e.streams[0].getTracks().forEach((t) => {
+        if (!stream.getTracks().includes(t)) stream.addTrack(t);
+      });
+      // Some browsers (Safari) require explicit unmute
+      e.track.onunmute = () => logCall("remote track unmuted", remoteUserId, e.track.kind);
       opts.onRemoteUpdate();
     };
     pc.onicecandidate = (e) => {
       if (e.candidate) opts.sendSignal(remoteUserId, { type: "ice", candidate: e.candidate.toJSON() });
     };
+    pc.oniceconnectionstatechange = () => logCall("iceState", remoteUserId, pc.iceConnectionState);
+    pc.onconnectionstatechange = () => logCall("connState", remoteUserId, pc.connectionState);
     peers.set(remoteUserId, { pc, stream });
     return pc;
   }
