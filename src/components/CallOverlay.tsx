@@ -458,7 +458,7 @@ function useSpeakingDetector(stream: MediaStream | null | undefined) {
       const src = ctx.createMediaStreamSource(stream);
       analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
-      data = new Uint8Array(analyser.frequencyBinCount);
+      data = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       src.connect(analyser);
       const tick = () => {
         analyser!.getByteTimeDomainData(data);
