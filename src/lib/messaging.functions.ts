@@ -132,7 +132,7 @@ export const listMessages = createServerFn({ method: "POST" })
     const { supabase } = context;
     const { data: msgs, error } = await supabase
       .from("messages")
-      .select("id,conversation_id,sender_id,kind,content,voice_url,voice_duration_ms,edited_at,deleted_at,created_at")
+      .select("id,conversation_id,sender_id,kind,content,voice_url,voice_duration_ms,edited_at,deleted_at,created_at,call_id")
       .eq("conversation_id", data.conversationId)
       .order("created_at", { ascending: true })
       .limit(data.limit);
