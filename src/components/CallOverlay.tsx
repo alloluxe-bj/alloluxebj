@@ -688,27 +688,61 @@ function ParticipantCardWrapper({
   );
 }
 
-function RemoteAudio({ stream, volume }: { stream: MediaStream; volume: number }) {
+function RemoteAudio({
+  stream, volume, onBlocked,
+}: {
+  stream: MediaStream;
+  volume: number;
+  onBlocked?: (blocked: boolean) => void;
+}) {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // Attach stream + force unmuted (autoplay policy treats muted media differently).
     el.srcObject = stream;
     el.volume = volume;
-    // Critical: explicitly call play() — Safari/Chrome on mobile won't autoplay
-    // media set via srcObject after element creation, even with the autoplay attr.
+    el.muted = false;
+    (el as any).playsInline = true;
+
+    let cancelled = false;
+    let attempts = 0;
     const tryPlay = () => {
+      if (cancelled) return;
       const p = el.play();
       if (p && typeof p.then === "function") {
-        p.then(() => console.log("[call] remote audio playing, tracks=", stream.getAudioTracks().length))
-         .catch((err) => console.warn("[call] remote audio play() rejected", err?.message));
+        p.then(() => {
+          attempts = 0;
+          onBlocked?.(false);
+          console.log("[call] remote audio playing, tracks=", stream.getAudioTracks().length,
+            "track-enabled=", stream.getAudioTracks().map((t) => t.enabled));
+        }).catch((err) => {
+          console.warn("[call] remote audio play() rejected", err?.name, err?.message);
+          // Retry a few times — Safari sometimes needs a tick after srcObject set.
+          if (attempts++ < 4) setTimeout(tryPlay, 400);
+          else onBlocked?.(true);
+        });
       }
     };
     tryPlay();
-    // Re-try when new audio track arrives (Safari may not start until then)
-    const onAdd = () => tryPlay();
+
+    // Re-play on new track / visibility return / receive of first audio frames.
+    const onAdd = () => { attempts = 0; tryPlay(); };
     stream.addEventListener("addtrack", onAdd);
-    return () => { stream.removeEventListener("addtrack", onAdd); };
-  }, [stream, volume]);
+    stream.getAudioTracks().forEach((t) => {
+      t.onunmute = () => { console.log("[call] remote audio track unmuted"); tryPlay(); };
+      t.onended = () => console.warn("[call] remote audio track ended");
+    });
+    const onVis = () => { if (document.visibilityState === "visible") tryPlay(); };
+    document.addEventListener("visibilitychange", onVis);
+
+    return () => {
+      cancelled = true;
+      stream.removeEventListener("addtrack", onAdd);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [stream, volume, onBlocked]);
+  // autoplay + playsInline are both required for mobile Safari to start without user gesture
+  // (after primeAudio() has unlocked the audio pipeline via the accept/start button).
   return <audio ref={ref} autoPlay playsInline />;
 }
