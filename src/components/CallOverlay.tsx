@@ -78,6 +78,7 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
   const [contacts, setContacts] = useState<any[]>([]);
   const [recording, setRecording] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
   const startedAtRef = useRef<number | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const recChunksRef = useRef<Blob[]>([]);
