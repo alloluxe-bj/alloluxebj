@@ -59,14 +59,14 @@ export const ARTICLES: Record<string, ArticleConfig> = {
   pose_tv_luxueux: {
     label: "Pose TV Modèle luxueux",
     dimensions: [
-      { label: "1m20", supplierPrice: 17500 },
+      { label: "1m20", supplierPrice: 18000 },
       { label: "1m60", supplierPrice: 22500 },
     ],
   },
   gueridon_luxueux: {
     label: "Guéridon Modèle luxueux",
     dimensions: [
-      { label: "70/55", supplierPrice: 17500 },
+      { label: "70/55", supplierPrice: 18000 },
       { label: "90/60", supplierPrice: 22500 },
     ],
   },
