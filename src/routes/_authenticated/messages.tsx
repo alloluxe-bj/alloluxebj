@@ -209,6 +209,19 @@ function MessagesPage() {
           onStartGroupCall={startGroupCall}
           onBack={() => { setActiveConvId(null); setGroupMode(false); setGroupSel(new Set()); }}
           onCall={(kind: "audio" | "video") => {
+            if (!activeConv) return;
+            if (activeConv.type === "group") {
+              const ids = (activeConv.members ?? []).map((m: any) => m.id).filter((id: string) => id !== me?.userId);
+              if (ids.length === 0) return;
+              startOutgoingCall({
+                role: "caller",
+                conversationId: activeConv.id,
+                inviteeIds: ids,
+                peerName: activeConv.title || `Groupe (${ids.length + 1})`,
+                kind,
+              });
+              return;
+            }
             if (!activeConv?.otherId) return;
             startOutgoingCall({
               role: "caller",
