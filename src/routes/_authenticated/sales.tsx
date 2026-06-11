@@ -156,8 +156,8 @@ function SalesPage() {
                       {meta.emoji} {meta.label}
                     </span>
                     <span className="text-[11px] text-muted-foreground">S{s.week_number}</span>
-                    {s.walk_in && <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground">🏬 Retrait</span>}
-                    {s.is_unassigned && !s.walk_in && <span className="text-[10px] px-2 py-0.5 rounded-full bg-status-progress/20 text-status-progress-foreground">À prendre</span>}
+                    {(s.is_pickup || s.walk_in) && <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground">🏪 Retrait</span>}
+                    {s.is_unassigned && !s.walk_in && !s.is_pickup && <span className="text-[10px] px-2 py-0.5 rounded-full bg-status-progress/20 text-status-progress-foreground">À prendre</span>}
                     {s.created_by_name && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
                         {s.created_by_role === "admin" ? "Admin" : s.created_by_name}
