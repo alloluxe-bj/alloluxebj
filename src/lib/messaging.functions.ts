@@ -111,7 +111,13 @@ export const openDirectConversation = createServerFn({ method: "POST" })
       if (sharedIds.length > 0) {
         const { data: directs } = await supabase
           .from("conversations").select("id,type").in("id", sharedIds).eq("type", "direct" as any);
-        if (directs && directs.length > 0) return { id: directs[0].id };
+        if (directs && directs.length > 0) {
+          // Re-opening: clear my hidden flag so the conversation reappears with full history.
+          await (supabase as any).from("conversation_participants")
+            .update({ hidden_at: null })
+            .eq("conversation_id", directs[0].id).eq("user_id", userId);
+          return { id: directs[0].id };
+        }
       }
     }
     // Create new — use admin to bypass the "select-after-insert" RLS check
