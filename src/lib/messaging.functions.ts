@@ -309,7 +309,8 @@ export const sendMessage = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     if (data.kind === "text" && !data.content?.trim()) throw new Error("Message vide");
     if (data.kind === "voice" && !data.voice_path) throw new Error("Note vocale manquante");
-    if ((data.kind === "image" || data.kind === "sticker") && !data.media_path) throw new Error("Média manquant");
+    if (data.kind === "image" && !data.media_path) throw new Error("Image manquante");
+    if (data.kind === "sticker" && !data.content && !data.media_path) throw new Error("Sticker manquant");
     const { data: m, error } = await supabase.from("messages").insert({
       conversation_id: data.conversationId,
       sender_id: userId,
