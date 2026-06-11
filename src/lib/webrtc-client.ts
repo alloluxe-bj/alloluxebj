@@ -167,24 +167,34 @@ export async function createMesh(opts: {
 
   async function switchCamera() {
     if (screenStream) return; // not while screen sharing
-    facing = facing === "user" ? "environment" : "user";
+    const next: "user" | "environment" = facing === "user" ? "environment" : "user";
+    // CRITICAL: stop the current video track first — on mobile the camera is exclusive
+    // and getUserMedia("environment") fails with "Could not start video source" otherwise.
+    const oldTrack = localStream.getVideoTracks()[0];
+    if (oldTrack) { try { oldTrack.stop(); } catch {} }
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: facing } } });
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next }, audio: false });
       const track = s.getVideoTracks()[0];
       await replaceVideoTrack(track);
       originalVideoTrack = track;
-    } catch {
-      // Fallback when "exact" facingMode is not supported
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } });
-      const track = s.getVideoTracks()[0];
-      await replaceVideoTrack(track);
-      originalVideoTrack = track;
+      facing = next;
+    } catch (e) {
+      // Re-acquire original facing if switch failed
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: false });
+        await replaceVideoTrack(s.getVideoTracks()[0]);
+      } catch {}
+      throw e;
     }
   }
 
   async function startScreenShare() {
     if (screenStream) return;
-    const s = await (navigator.mediaDevices as any).getDisplayMedia({ video: true, audio: false });
+    const md: any = navigator.mediaDevices as any;
+    if (!md || typeof md.getDisplayMedia !== "function") {
+      throw new Error("Le partage d'écran n'est pas pris en charge sur cet appareil");
+    }
+    const s = await md.getDisplayMedia({ video: true, audio: false });
     screenStream = s;
     const track = s.getVideoTracks()[0];
     // When the user stops sharing via browser UI, revert automatically
