@@ -47,6 +47,7 @@ function MessagesPage() {
   const listConvFn = useServerFn(listConversations);
   const contactsFn = useServerFn(listContacts);
   const openDirectFn = useServerFn(openDirectConversation);
+  const openGroupFn = useServerFn(openGroupConversation);
 
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => meFn() });
   const { data: convs = [] } = useQuery({
