@@ -258,6 +258,7 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
 
   async function accept() {
     if (!callId) return;
+    primeAudio(); // critical: unlock playback inside the user gesture
     await partFn({ data: { callId, status: "joined" } });
     setPhase("active");
   }
