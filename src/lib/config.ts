@@ -29,6 +29,7 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: "70/55", supplierPrice: 15000 },
       { label: "90/60", supplierPrice: 20000 },
       { label: "Rond", supplierPrice: 6000 },
+      { label: "Rond 2 en 1", supplierPrice: 20000 },
     ],
   },
   porte_verre: {
@@ -138,6 +139,7 @@ export const PRICE_LIMITS: Record<string, Record<string, PriceRange>> = {
     "70/55": { min: 20000, max: 20000 },
     "90/60": { min: 25000, max: 27000 },
     "Rond":  { min: 10000, max: 12000 },
+    "Rond 2 en 1": { min: 25000, max: 30000 },
   },
   gueridon_luxueux: {
     "70/55": { min: 25000, max: 25000 },
@@ -202,6 +204,13 @@ const GAIN_TABLE: Record<string, number> = {
   "gueridon|Rond|10000": 1500,
   "gueridon|Rond|11000": 1500,
   "gueridon|Rond|12000": 2000,
+  // Guéridon Rond 2 en 1
+  "gueridon|Rond 2 en 1|25000": 1500,
+  "gueridon|Rond 2 en 1|26000": 2000,
+  "gueridon|Rond 2 en 1|27000": 2000,
+  "gueridon|Rond 2 en 1|28000": 2500,
+  "gueridon|Rond 2 en 1|29000": 2500,
+  "gueridon|Rond 2 en 1|30000": 3000,
   // Porte verre 1m20
   "porte_verre|1m20|25000": 1500,
   "porte_verre|1m20|26000": 1500,
