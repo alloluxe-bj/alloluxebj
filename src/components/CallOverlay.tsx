@@ -419,7 +419,7 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
         )}
       </div>
 
-      <audio ref={remoteAudioRef} autoPlay />
+      {/* (No global <audio> sink — per-peer RemoteAudio elements handle playback below.) */}
       {/* Hidden audio sinks attaching remote streams (always-on) */}
       {phase === "active" && Array.from(meshRef.current?.peers.entries() ?? []).map(([id, p]) => (
         <RemoteAudio key={id} stream={p.stream} volume={speaker ? 1 : 0.3} />
