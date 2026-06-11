@@ -59,6 +59,13 @@ export const listConversations = createServerFn({ method: "GET" })
       unreadByConv.set(cid, count ?? 0);
     }
 
+    const ONLINE_WINDOW_MS = 60_000;
+    const nowMs = Date.now();
+    const effectivelyOnline = (p: any) => {
+      if (!p?.is_online) return false;
+      if (!p?.last_seen_at) return false;
+      return nowMs - new Date(p.last_seen_at).getTime() < ONLINE_WINDOW_MS;
+    };
     return (convs ?? []).map((c: any) => {
       const members = (allParts ?? []).filter((p: any) => p.conversation_id === c.id).map((p: any) => {
         const prof = profMap.get(p.user_id);
@@ -66,11 +73,12 @@ export const listConversations = createServerFn({ method: "GET" })
           id: p.user_id,
           name: prof?.full_name ?? prof?.email ?? "Inconnu",
           role: roleMap.get(p.user_id) ?? "delivery",
-          is_online: !!prof?.is_online,
+          is_online: effectivelyOnline(prof),
           last_seen_at: prof?.last_seen_at ?? null,
         };
       });
       const other = members.find((m: any) => m.id !== userId);
+      const otherProf = other ? profMap.get(other.id) : null;
       const lm = lastByConv.get(c.id);
       return {
         id: c.id,
@@ -78,8 +86,8 @@ export const listConversations = createServerFn({ method: "GET" })
         title: c.title ?? other?.name ?? "Conversation",
         otherRole: other?.role,
         otherId: other?.id,
-        otherOnline: other?.is_online,
-        otherLastSeen: other?.last_seen_at,
+        otherOnline: effectivelyOnline(otherProf),
+        otherLastSeen: otherProf?.last_seen_at ?? null,
         members,
         lastMessage: lm ? {
           kind: lm.kind,

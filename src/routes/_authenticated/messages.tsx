@@ -80,7 +80,23 @@ function MessagesPage() {
         }
       })
       .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    // Presence: react instantly to profile is_online/last_seen changes.
+    const presenceCh = supabase.channel("presence-feed")
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles" }, (payload: any) => {
+        const n = payload.new ?? {};
+        console.log("[presence] realtime update", { user_id: n.id, is_online: n.is_online, last_seen_at: n.last_seen_at });
+        qc.invalidateQueries({ queryKey: ["conversations"] });
+      })
+      .subscribe();
+    // Local refresh so the relative "last seen" string ticks forward.
+    const tick = setInterval(() => {
+      qc.invalidateQueries({ queryKey: ["conversations"] });
+    }, 30_000);
+    return () => {
+      supabase.removeChannel(ch);
+      supabase.removeChannel(presenceCh);
+      clearInterval(tick);
+    };
   }, [me?.userId, activeConvId, qc]);
 
   const openWith = useMutation({
