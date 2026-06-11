@@ -420,8 +420,17 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
       {/* (No global <audio> sink — per-peer RemoteAudio elements handle playback below.) */}
       {/* Hidden audio sinks attaching remote streams (always-on) */}
       {phase === "active" && Array.from(meshRef.current?.peers.entries() ?? []).map(([id, p]) => (
-        <RemoteAudio key={id} stream={p.stream} volume={speaker ? 1 : 0.3} />
+        <RemoteAudio key={id} stream={p.stream} volume={speaker ? 1 : 0.3} onBlocked={setAudioBlocked} />
       ))}
+
+      {/* Autoplay-blocked fallback — appears when browser refuses to play remote audio. */}
+      {audioBlocked && phase === "active" && (
+        <button
+          onClick={() => { primeAudio(); setAudioBlocked(false); }}
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[70] bg-yellow-400 text-black px-4 py-2 rounded-full font-semibold shadow-2xl animate-pulse">
+          🔊 Touchez ici pour activer le son
+        </button>
+      )}
 
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-center gap-3 px-4 pb-8 pt-4 bg-black/40">
