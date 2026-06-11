@@ -217,21 +217,59 @@ function MessagesPage() {
 
       {showContacts && (
         <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setShowContacts(false)}>
-          <div className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[80vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[85vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold">Démarrer une conversation</h2>
+              <h2 className="font-semibold">Nouvelle conversation</h2>
               <button onClick={() => setShowContacts(false)}><X className="w-5 h-5" /></button>
             </div>
-            <div className="space-y-1">
-              {contacts.map((c: any) => (
-                <button key={c.id} onClick={() => openWith.mutate(c.id)}
-                  className="w-full flex items-center justify-between p-3 rounded-lg hover:bg-accent text-left">
-                  <span>{c.name}</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.role)}`}>{roleLabel(c.role)}</span>
-                </button>
-              ))}
-              {contacts.length === 0 && <div className="text-sm text-muted-foreground text-center py-6">Aucun contact disponible.</div>}
+            <div className="flex gap-1 p-1 bg-muted rounded-lg mb-3">
+              <button onClick={() => setContactsMode("direct")}
+                className={`flex-1 text-sm py-1.5 rounded-md ${contactsMode === "direct" ? "bg-background shadow-sm font-medium" : "text-muted-foreground"}`}>
+                Direct
+              </button>
+              <button onClick={() => setContactsMode("group")}
+                className={`flex-1 text-sm py-1.5 rounded-md flex items-center justify-center gap-1 ${contactsMode === "group" ? "bg-background shadow-sm font-medium" : "text-muted-foreground"}`}>
+                <Users className="w-3.5 h-3.5" /> Groupe
+              </button>
             </div>
+            {contactsMode === "direct" ? (
+              <div className="space-y-1">
+                {contacts.map((c: any) => (
+                  <button key={c.id} onClick={() => openWith.mutate(c.id)}
+                    className="w-full flex items-center justify-between p-3 rounded-lg hover:bg-accent text-left">
+                    <span>{c.name}</span>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.role)}`}>{roleLabel(c.role)}</span>
+                  </button>
+                ))}
+                {contacts.length === 0 && <div className="text-sm text-muted-foreground text-center py-6">Aucun contact disponible.</div>}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <Input placeholder="Nom du groupe (optionnel)" value={groupTitle} onChange={(e) => setGroupTitle(e.target.value)} />
+                <div className="text-xs text-muted-foreground">Participants sélectionnés : {groupPick.size}</div>
+                <div className="space-y-1 max-h-[40vh] overflow-auto">
+                  {contacts.map((c: any) => {
+                    const picked = groupPick.has(c.id);
+                    return (
+                      <button key={c.id} onClick={() => toggleGroupPickContact(c.id)}
+                        className={`w-full flex items-center justify-between p-3 rounded-lg text-left border ${picked ? "bg-primary/10 border-primary/40" : "border-transparent hover:bg-accent"}`}>
+                        <span className="flex items-center gap-2">
+                          <span className={`w-4 h-4 rounded border flex items-center justify-center text-[10px] ${picked ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground/40"}`}>
+                            {picked ? "✓" : ""}
+                          </span>
+                          {c.name}
+                        </span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.role)}`}>{roleLabel(c.role)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <Button className="w-full" disabled={groupPick.size < 2 || createGroup.isPending} onClick={() => createGroup.mutate()}>
+                  Créer le groupe ({groupPick.size + 1} membres)
+                </Button>
+                <div className="text-[11px] text-muted-foreground text-center">Minimum 2 autres participants requis.</div>
+              </div>
+            )}
           </div>
         </div>
       )}
