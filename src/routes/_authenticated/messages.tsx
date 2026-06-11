@@ -96,6 +96,19 @@ function MessagesPage() {
     mutationFn: (id: string) => hideConvFn({ data: { conversationId: id } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["conversations"] }),
   });
+  const createGroup = useMutation({
+    mutationFn: () => openGroupFn({ data: { memberIds: Array.from(groupPick), title: groupTitle.trim() || undefined } }),
+    onSuccess: (res) => {
+      setShowContacts(false); setGroupPick(new Set()); setGroupTitle(""); setContactsMode("direct");
+      setActiveConvId(res.id);
+      qc.invalidateQueries({ queryKey: ["conversations"] });
+    },
+  });
+  function toggleGroupPickContact(id: string) {
+    const s = new Set(groupPick);
+    s.has(id) ? s.delete(id) : s.add(id);
+    setGroupPick(s);
+  }
 
   const activeConv = convs.find((c: any) => c.id === activeConvId);
 
