@@ -405,8 +405,13 @@ function ChatPanel({
       <div className="flex items-center justify-between p-3 border-b bg-card">
         <div className="flex items-center gap-2 min-w-0">
           <button onClick={onBack} className="p-1 hover:bg-accent rounded"><ArrowLeft className="w-5 h-5" /></button>
-          <div className="w-10 h-10 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold">
-            {(conv.title ?? "?").charAt(0).toUpperCase()}
+          <div className="relative w-10 h-10">
+            <div className="w-10 h-10 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold">
+              {(conv.title ?? "?").charAt(0).toUpperCase()}
+            </div>
+            {conv.type !== "group" && (
+              <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full ring-2 ring-white ${conv.otherOnline ? "bg-green-500" : "bg-gray-400"}`} />
+            )}
           </div>
           <div className="min-w-0">
             <div className="font-semibold truncate">
@@ -415,7 +420,7 @@ function ChatPanel({
             <div className="text-[11px] text-muted-foreground truncate">
               {conv.type === "group"
                 ? (conv.members ?? []).map((m: any) => m.name).join(", ")
-                : roleLabel(conv.otherRole)}
+                : (conv.otherOnline ? "🟢 En ligne" : formatLastSeenInline(conv.otherLastSeen))}
             </div>
           </div>
         </div>
