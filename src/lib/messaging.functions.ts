@@ -127,6 +127,22 @@ export const openDirectConversation = createServerFn({ method: "POST" })
     return { id: conv.id };
   });
 
+/**
+ * Soft-remove a conversation from MY list only. Other participants still see it.
+ * Cleared automatically when a new message is inserted (DB trigger).
+ */
+export const hideConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ conversationId: z.string().uuid() }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    await (supabase as any).from("conversation_participants")
+      .update({ hidden_at: new Date().toISOString() })
+      .eq("conversation_id", data.conversationId)
+      .eq("user_id", userId);
+    return { ok: true };
+  });
+
 // List messages of a conversation (newest last for display).
 export const listMessages = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
