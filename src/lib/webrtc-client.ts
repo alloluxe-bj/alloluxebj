@@ -266,11 +266,39 @@ export async function createMesh(opts: {
     localStream.getTracks().forEach((t) => t.stop());
   }
 
+  async function getNetworkQuality() {
+    let rttSum = 0, rttN = 0, lossSum = 0, lossN = 0, kbpsSum = 0;
+    for (const { pc } of peers.values()) {
+      try {
+        const stats = await pc.getStats();
+        stats.forEach((r: any) => {
+          if (r.type === "candidate-pair" && r.state === "succeeded" && typeof r.currentRoundTripTime === "number") {
+            rttSum += r.currentRoundTripTime * 1000; rttN++;
+          }
+          if (r.type === "inbound-rtp" && !r.isRemote) {
+            if (typeof r.packetsLost === "number" && typeof r.packetsReceived === "number" && (r.packetsLost + r.packetsReceived) > 0) {
+              lossSum += r.packetsLost / (r.packetsLost + r.packetsReceived); lossN++;
+            }
+            if (typeof r.bytesReceived === "number") kbpsSum += (r.bytesReceived * 8) / 1000;
+          }
+        });
+      } catch {}
+    }
+    const rttMs = rttN ? rttSum / rttN : 0;
+    const lossPct = lossN ? (lossSum / lossN) * 100 : 0;
+    const kbps = kbpsSum;
+    let score: "good" | "medium" | "poor" = "good";
+    if (rttMs > 400 || lossPct > 7) score = "poor";
+    else if (rttMs > 200 || lossPct > 2) score = "medium";
+    return { score, rttMs, lossPct, kbps };
+  }
+
   return {
     localStream, peers, addPeer, removePeer,
     getRemoteStream: (id) => peers.get(id)?.stream,
     handleSignal, setMuted, setVideoOff,
     switchCamera, startScreenShare, stopScreenShare, isScreenSharing,
+    getNetworkQuality,
     close,
   };
 }
