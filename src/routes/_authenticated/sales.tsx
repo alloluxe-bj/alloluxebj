@@ -498,26 +498,38 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
     return payload;
   }
 
-  const create = useMutation({
-    mutationFn: () => {
-      const data: any = {
-        ...toPayload(main),
-        client_phone: phone,
-        scheduled_delivery_date: walkIn ? null : (date || null),
-        assigned_to: walkIn ? null : (assignedTo || null),
-        walk_in: walkIn,
-      };
-      if (second && second.article) data.second_item = toPayload(second);
-      if (third && third.article) data.third_item = toPayload(third);
-      return fn({ data });
-    },
-    onSuccess: () => {
-      qc.invalidateQueries();
-      toast.success("Vente créée");
-      setOpen(false);
-      setMain(emptyItem()); setSecond(null); setThird(null);
-      setPhone(""); setDate(""); setAssignedTo(""); setWalkIn(false);
-    },
+const create = useMutation({
+  mutationFn: () => {
+    // ✅ Définir le status
+    let status = "En attente";
+
+    if (walkIn) {
+      status = "Retrait en attente";
+    }
+
+    const data: any = {
+      ...toPayload(main),
+      client_phone: phone,
+      scheduled_delivery_date: walkIn ? null : (date || null),
+      assigned_to: walkIn ? null : (assignedTo || null),
+      walk_in: walkIn,
+      status: status, // ✅ AJOUT ICI
+    };
+
+    if (second && second.article) data.second_item = toPayload(second);
+    if (third && third.article) data.third_item = toPayload(third);
+
+    return fn({ data });
+  },
+
+  onSuccess: () => {
+    qc.invalidateQueries();
+    toast.success("Vente créée");
+    setOpen(false);
+    setMain(emptyItem()); setSecond(null); setThird(null);
+    setPhone("+229"); // 🔥 corrige ici aussi
+    setDate(""); setAssignedTo(""); setWalkIn(false);
+  },
     onError: (e: any) => toast.error(e.message),
   });
 
