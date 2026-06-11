@@ -84,13 +84,14 @@ function SignUpForm({ loading, setLoading }: { loading: boolean; setLoading: (b:
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"delivery" | "assistant">("delivery");
+  const [role, setRole] = useState<"delivery" | "assistant" | "supplier">("delivery");
   return (
     <form className="space-y-4 mt-4" onSubmit={async (e) => {
       e.preventDefault();
       setLoading(true);
       const meta: any = { full_name: fullName };
       if (role === "assistant") meta.role = "assistant";
+      else if (role === "supplier") meta.role = "supplier";
       const { error } = await supabase.auth.signUp({
         email, password,
         options: { data: meta, emailRedirectTo: window.location.origin },
@@ -116,6 +117,7 @@ function SignUpForm({ loading, setLoading }: { loading: boolean; setLoading: (b:
           <SelectContent>
             <SelectItem value="delivery">Livreur</SelectItem>
             <SelectItem value="assistant">Assistant</SelectItem>
+            <SelectItem value="supplier">Fournisseur (boutique)</SelectItem>
           </SelectContent>
         </Select>
       </div>
