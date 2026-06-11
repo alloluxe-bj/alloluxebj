@@ -154,15 +154,20 @@ export async function createMesh(opts: {
   function setVideoOff(v: boolean) { localStream.getVideoTracks().forEach((t) => (t.enabled = !v)); }
 
   async function replaceVideoTrack(newTrack: MediaStreamTrack | null) {
-    // Replace on every peer connection
+    // Replace on every peer connection — if no video sender yet (audio-only call
+    // upgraded to screen share), add the track so remote peers actually receive it.
     peers.forEach(({ pc }) => {
       const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
-      if (sender) sender.replaceTrack(newTrack);
+      if (sender) {
+        sender.replaceTrack(newTrack);
+      } else if (newTrack) {
+        try { pc.addTrack(newTrack, localStream); } catch {}
+      }
     });
     // Update local stream too so the local <video> preview reflects the change
     const old = localStream.getVideoTracks()[0];
-    if (old) { localStream.removeTrack(old); try { old.stop(); } catch {} }
-    if (newTrack) localStream.addTrack(newTrack);
+    if (old && old !== newTrack) { localStream.removeTrack(old); try { old.stop(); } catch {} }
+    if (newTrack && !localStream.getVideoTracks().includes(newTrack)) localStream.addTrack(newTrack);
   }
 
   async function switchCamera() {
