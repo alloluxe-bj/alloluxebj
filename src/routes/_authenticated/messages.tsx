@@ -133,7 +133,7 @@ function MessagesPage() {
           conv={activeConv}
           me={me}
           onBack={() => setActiveConvId(null)}
-          onCall={(kind) => {
+          onCall={(kind: "audio" | "video") => {
             if (!activeConv?.otherId) return;
             setActiveCall({
               role: "caller",
