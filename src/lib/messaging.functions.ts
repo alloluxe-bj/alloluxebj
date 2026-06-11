@@ -111,11 +111,12 @@ export const openDirectConversation = createServerFn({ method: "POST" })
         if (directs && directs.length > 0) return { id: directs[0].id };
       }
     }
-    // Create new
-    const { data: conv, error } = await supabase
+    // Create new — use admin to bypass the "select-after-insert" RLS check
+    // (SELECT policy needs a participant row that doesn't exist yet).
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: conv, error } = await supabaseAdmin
       .from("conversations").insert({ type: "direct" as any, created_by: userId }).select("id").single();
     if (error) throw new Error(error.message);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     await supabaseAdmin.from("conversation_participants").insert([
       { conversation_id: conv.id, user_id: userId },
       { conversation_id: conv.id, user_id: data.otherUserId },
