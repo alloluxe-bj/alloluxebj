@@ -154,37 +154,52 @@ export async function createMesh(opts: {
   function setVideoOff(v: boolean) { localStream.getVideoTracks().forEach((t) => (t.enabled = !v)); }
 
   async function replaceVideoTrack(newTrack: MediaStreamTrack | null) {
-    // Replace on every peer connection
+    // Replace on every peer connection — if no video sender yet (audio-only call
+    // upgraded to screen share), add the track so remote peers actually receive it.
     peers.forEach(({ pc }) => {
       const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
-      if (sender) sender.replaceTrack(newTrack);
+      if (sender) {
+        sender.replaceTrack(newTrack);
+      } else if (newTrack) {
+        try { pc.addTrack(newTrack, localStream); } catch {}
+      }
     });
     // Update local stream too so the local <video> preview reflects the change
     const old = localStream.getVideoTracks()[0];
-    if (old) { localStream.removeTrack(old); try { old.stop(); } catch {} }
-    if (newTrack) localStream.addTrack(newTrack);
+    if (old && old !== newTrack) { localStream.removeTrack(old); try { old.stop(); } catch {} }
+    if (newTrack && !localStream.getVideoTracks().includes(newTrack)) localStream.addTrack(newTrack);
   }
 
   async function switchCamera() {
     if (screenStream) return; // not while screen sharing
-    facing = facing === "user" ? "environment" : "user";
+    const next: "user" | "environment" = facing === "user" ? "environment" : "user";
+    // CRITICAL: stop the current video track first — on mobile the camera is exclusive
+    // and getUserMedia("environment") fails with "Could not start video source" otherwise.
+    const oldTrack = localStream.getVideoTracks()[0];
+    if (oldTrack) { try { oldTrack.stop(); } catch {} }
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: facing } } });
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next }, audio: false });
       const track = s.getVideoTracks()[0];
       await replaceVideoTrack(track);
       originalVideoTrack = track;
-    } catch {
-      // Fallback when "exact" facingMode is not supported
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } });
-      const track = s.getVideoTracks()[0];
-      await replaceVideoTrack(track);
-      originalVideoTrack = track;
+      facing = next;
+    } catch (e) {
+      // Re-acquire original facing if switch failed
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: false });
+        await replaceVideoTrack(s.getVideoTracks()[0]);
+      } catch {}
+      throw e;
     }
   }
 
   async function startScreenShare() {
     if (screenStream) return;
-    const s = await (navigator.mediaDevices as any).getDisplayMedia({ video: true, audio: false });
+    const md: any = navigator.mediaDevices as any;
+    if (!md || typeof md.getDisplayMedia !== "function") {
+      throw new Error("Le partage d'écran n'est pas pris en charge sur cet appareil");
+    }
+    const s = await md.getDisplayMedia({ video: true, audio: false });
     screenStream = s;
     const track = s.getVideoTracks()[0];
     // When the user stops sharing via browser UI, revert automatically

@@ -52,10 +52,12 @@ export function useIncomingCallWatcher(userId: string | undefined, onIncoming: (
 }
 
 function fmt(ms: number) {
-  const s = Math.floor(ms / 1000);
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${m.toString().padStart(2, "0")}:${r.toString().padStart(2, "0")}`;
+  const total = Math.floor(ms / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
 export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; onClose: () => void }) {

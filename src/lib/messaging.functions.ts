@@ -32,7 +32,7 @@ export const listConversations = createServerFn({ method: "GET" })
     const userIds = Array.from(new Set((allParts ?? []).map((p: any) => p.user_id)));
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: profiles } = await supabaseAdmin
-      .from("profiles").select("id,full_name,email").in("id", userIds);
+      .from("profiles").select("id,full_name,email,is_online,last_seen_at").in("id", userIds);
     const profMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
     const { data: roles } = await supabaseAdmin
       .from("user_roles").select("user_id,role").in("user_id", userIds);
@@ -66,6 +66,8 @@ export const listConversations = createServerFn({ method: "GET" })
           id: p.user_id,
           name: prof?.full_name ?? prof?.email ?? "Inconnu",
           role: roleMap.get(p.user_id) ?? "delivery",
+          is_online: !!prof?.is_online,
+          last_seen_at: prof?.last_seen_at ?? null,
         };
       });
       const other = members.find((m: any) => m.id !== userId);
@@ -76,6 +78,8 @@ export const listConversations = createServerFn({ method: "GET" })
         title: c.title ?? other?.name ?? "Conversation",
         otherRole: other?.role,
         otherId: other?.id,
+        otherOnline: other?.is_online,
+        otherLastSeen: other?.last_seen_at,
         members,
         lastMessage: lm ? {
           kind: lm.kind,
