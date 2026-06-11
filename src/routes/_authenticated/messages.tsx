@@ -478,9 +478,16 @@ function ChatPanel({
             );
           }
           const mine = m.sender_id === me?.userId;
+          const isGroup = conv.type === "group";
+          const senderName = isGroup && !mine
+            ? (conv.members?.find((mm: any) => mm.id === m.sender_id)?.name ?? "Inconnu")
+            : null;
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
               <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm shadow ${mine ? "bg-primary text-primary-foreground rounded-br-md" : "bg-card border rounded-bl-md"}`}>
+                {senderName && (
+                  <div className="text-[10px] font-semibold text-violet-600 mb-0.5">{senderName}</div>
+                )}
                 {m.deleted_at ? (
                   <em className="opacity-70">Message supprimé</em>
                 ) : m.kind === "voice" ? (
