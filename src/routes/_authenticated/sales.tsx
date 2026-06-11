@@ -459,7 +459,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
   const [main, setMain] = useState<ItemDraft>(emptyItem());
   const [second, setSecond] = useState<ItemDraft | null>(null);
   const [third, setThird] = useState<ItemDraft | null>(null);
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState("+229");
   const [date, setDate] = useState("");
   const [walkIn, setWalkIn] = useState(false);
   const [assignedTo, setAssignedTo] = useState("");
@@ -582,7 +582,24 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
 
           <div className="space-y-1.5">
             <Label>Numéro du client</Label>
-            <Input type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <Input
+  type="tel"
+  required
+  value={phone}
+  onChange={(e) => {
+    let value = e.target.value;
+
+    // Toujours commencer par +229
+    if (!value.startsWith("+229")) {
+      value = "+229" + value.replace(/^\+?229?/, "");
+    }
+
+    // Garder uniquement les chiffres après +229
+    const digits = value.replace("+229", "").replace(/\D/g, "");
+
+    setPhone("+229" + digits);
+  }}
+/>
           </div>
 
           <label className="flex items-center gap-2 text-sm">
@@ -759,7 +776,24 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
           )}
           <div className="space-y-1.5">
             <Label>Numéro du client</Label>
-            <Input type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <Input
+  type="tel"
+  required
+  value={phone}
+  onChange={(e) => {
+    let value = e.target.value;
+
+    // Toujours commencer par +229
+    if (!value.startsWith("+229")) {
+      value = "+229" + value.replace(/^\+?229?/, "");
+    }
+
+    // Garder uniquement les chiffres après +229
+    const digits = value.replace("+229", "").replace(/\D/g, "");
+
+    setPhone("+229" + digits);
+  }}
+/>
           </div>
           <div className="space-y-1.5">
             <Label>Date de livraison</Label>
