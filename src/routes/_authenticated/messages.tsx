@@ -420,6 +420,73 @@ function ChatPanel({
     } catch (e: any) { notify({ kind: "info", title: "Erreur envoi", body: e.message }); }
   }
 
+  // ---- Images ----
+  async function compressImage(file: File): Promise<{ blob: Blob; width: number; height: number; thumb: Blob }> {
+    const dataUrl = await new Promise<string>((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result as string);
+      r.onerror = rej; r.readAsDataURL(file);
+    });
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i); i.onerror = rej; i.src = dataUrl;
+    });
+    function draw(maxDim: number, quality: number): Promise<Blob> {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const ctx = c.getContext("2d")!; ctx.drawImage(img, 0, 0, w, h);
+      return new Promise((res) => c.toBlob((b) => res(b!), "image/jpeg", quality));
+    }
+    const blob = await draw(1600, 0.82);
+    const thumb = await draw(400, 0.7);
+    return { blob, width: img.width, height: img.height, thumb };
+  }
+
+  function onPickImages(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []).filter((f) => f.type.startsWith("image/")).slice(0, 10);
+    e.target.value = "";
+    const previews = files.map((f) => ({ file: f, url: URL.createObjectURL(f) }));
+    setImagePreviews((cur) => [...cur, ...previews]);
+  }
+  function removePreview(idx: number) {
+    setImagePreviews((cur) => {
+      const c = [...cur]; const [r] = c.splice(idx, 1); if (r) URL.revokeObjectURL(r.url);
+      return c;
+    });
+  }
+  async function sendImages() {
+    if (!imagePreviews.length) return;
+    setUploadingImg(true);
+    try {
+      for (const p of imagePreviews) {
+        const { blob, width, height, thumb } = await compressImage(p.file);
+        const baseName = p.file.name.replace(/\.[^.]+$/, "") + ".jpg";
+        const main = await mediaUrlFn({ data: { filename: baseName, kind: "image" } });
+        await fetch(main.signedUrl, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
+        const t = await mediaUrlFn({ data: { filename: "thumb-" + baseName, kind: "image" } });
+        await fetch(t.signedUrl, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: thumb });
+        await sendMsgFn({ data: {
+          conversationId: conv.id, kind: "image",
+          media_path: main.path, media_thumb_path: t.path,
+          media_mime: "image/jpeg", media_width: width, media_height: height,
+        } });
+      }
+      imagePreviews.forEach((p) => URL.revokeObjectURL(p.url));
+      setImagePreviews([]);
+      qc.invalidateQueries({ queryKey: ["messages", conv.id] });
+    } catch (e: any) {
+      notify({ kind: "info", title: "Erreur envoi photo", body: e.message });
+    } finally { setUploadingImg(false); }
+  }
+  async function sendSticker(emoji: string) {
+    setShowStickers(false);
+    try {
+      await sendMsgFn({ data: { conversationId: conv.id, kind: "sticker", content: emoji } });
+      qc.invalidateQueries({ queryKey: ["messages", conv.id] });
+    } catch (e: any) { notify({ kind: "info", title: "Erreur sticker", body: e.message }); }
+  }
+
   if (!conv) return null;
 
   return (
