@@ -634,6 +634,7 @@ function ChatPanel({
               </div>
               )}
             </div>
+          );
         })}
       </div>
 
