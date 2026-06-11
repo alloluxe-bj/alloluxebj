@@ -30,7 +30,7 @@ export const startCall = createServerFn({ method: "POST" })
       status: "ringing",
       is_group: isGroup,
     };
-    const { data: call, error } = await supabaseAdmin.from("calls" as any)
+    const { data: call, error } = await (supabaseAdmin as any).from("calls")
       .insert(insertRow).select("id,created_at").single();
     if (error) throw new Error(error.message);
 
@@ -39,7 +39,7 @@ export const startCall = createServerFn({ method: "POST" })
       { call_id: call.id, user_id: userId, status: "joined", joined_at: new Date().toISOString() },
       ...invitees.map((u) => ({ call_id: call.id, user_id: u, status: "invited" })),
     ];
-    await supabaseAdmin.from("call_participants" as any).insert(rows);
+    await (supabaseAdmin as any).from("call_participants").insert(rows);
 
     // Push notify all invitees
     try {
@@ -73,15 +73,15 @@ export const addCallParticipant = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
     // verify caller is in the call
-    const { data: mine } = await supabase.from("call_participants" as any)
+    const { data: mine } = await (supabase as any).from("call_participants")
       .select("status").eq("call_id", data.callId).eq("user_id", userId).maybeSingle();
     if (!mine) throw new Error("Vous n'êtes pas dans cet appel");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.from("call_participants" as any)
+    await (supabaseAdmin as any).from("call_participants")
       .upsert({ call_id: data.callId, user_id: data.userId, status: "invited" }, { onConflict: "call_id,user_id" });
     // Mark call as group if not already
-    await supabaseAdmin.from("calls" as any).update({ is_group: true }).eq("id", data.callId);
+    await (supabaseAdmin as any).from("calls").update({ is_group: true }).eq("id", data.callId);
 
     try {
       const { sendWebPushToUser } = await import("./push.server");
@@ -115,34 +115,34 @@ export const setParticipantStatus = createServerFn({ method: "POST" })
     const patch: any = { status: data.status };
     if (data.status === "joined") patch.joined_at = new Date().toISOString();
     if (data.status === "left" || data.status === "declined" || data.status === "missed") patch.left_at = new Date().toISOString();
-    await supabase.from("call_participants" as any)
+    await (supabase as any).from("call_participants")
       .update(patch).eq("call_id", data.callId).eq("user_id", userId);
 
     // Promote call status if first acceptance
     if (data.status === "joined") {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: c } = await supabaseAdmin.from("calls" as any).select("status,started_at").eq("id", data.callId).maybeSingle();
+      const { data: c } = await (supabaseAdmin as any).from("calls").select("status,started_at").eq("id", data.callId).maybeSingle();
       if (c && c.status === "ringing") {
-        await supabaseAdmin.from("calls" as any).update({ status: "active", started_at: new Date().toISOString() }).eq("id", data.callId);
+        await (supabaseAdmin as any).from("calls").update({ status: "active", started_at: new Date().toISOString() }).eq("id", data.callId);
       }
     }
 
     // Auto-end when ≤1 active participant left
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: parts } = await supabaseAdmin.from("call_participants" as any)
+    const { data: parts } = await (supabaseAdmin as any).from("call_participants")
       .select("status").eq("call_id", data.callId);
     const active = (parts ?? []).filter((p: any) => p.status === "joined").length;
     if (active <= 1) {
-      const { data: c2 } = await supabaseAdmin.from("calls" as any).select("status,started_at,conversation_id,is_group,kind").eq("id", data.callId).maybeSingle();
+      const { data: c2 } = await (supabaseAdmin as any).from("calls").select("status,started_at,conversation_id,is_group,kind").eq("id", data.callId).maybeSingle();
       if (c2 && (c2.status === "active" || c2.status === "ringing")) {
         const endStatus = c2.started_at ? "ended" : "missed";
-        await supabaseAdmin.from("calls" as any).update({ status: endStatus, ended_at: new Date().toISOString() }).eq("id", data.callId);
+        await (supabaseAdmin as any).from("calls").update({ status: endStatus, ended_at: new Date().toISOString() }).eq("id", data.callId);
         // Insert call-history message
         const duration = c2.started_at ? Math.max(0, Date.now() - new Date(c2.started_at).getTime()) : 0;
         const label = c2.is_group
           ? (endStatus === "missed" ? "Appel de groupe manqué" : `Appel de groupe terminé · ${Math.round(duration / 1000)}s`)
           : (endStatus === "missed" ? "Appel manqué" : `Appel ${c2.kind === "video" ? "vidéo" : "audio"} · ${Math.round(duration / 1000)}s`);
-        await supabaseAdmin.from("messages" as any).insert({
+        await (supabaseAdmin as any).from("messages").insert({
           conversation_id: c2.conversation_id,
           sender_id: userId,
           kind: "call",
@@ -160,7 +160,7 @@ export const endCall = createServerFn({ method: "POST" })
   .inputValidator((i) => z.object({ callId: z.string().uuid() }).parse(i))
   .handler(async ({ context, data }) => {
     const { supabase } = context;
-    await supabase.from("calls" as any).update({ status: "ended", ended_at: new Date().toISOString() }).eq("id", data.callId);
+    await (supabase as any).from("calls").update({ status: "ended", ended_at: new Date().toISOString() }).eq("id", data.callId);
     return { ok: true };
   });
 
@@ -190,10 +190,10 @@ export const getCallState = createServerFn({ method: "POST" })
   .inputValidator((i) => z.object({ callId: z.string().uuid() }).parse(i))
   .handler(async ({ context, data }) => {
     const { supabase } = context;
-    const { data: call } = await supabase.from("calls" as any)
+    const { data: call } = await (supabase as any).from("calls")
       .select("id,conversation_id,caller_id,callee_id,kind,status,started_at,ended_at,is_group")
       .eq("id", data.callId).maybeSingle();
-    const { data: parts } = await supabase.from("call_participants" as any)
+    const { data: parts } = await (supabase as any).from("call_participants")
       .select("user_id,status,joined_at,left_at").eq("call_id", data.callId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const ids = (parts ?? []).map((p: any) => p.user_id);
@@ -222,6 +222,6 @@ export const updateCallStatus = createServerFn({ method: "POST" })
     const patch: any = { status: data.status };
     if (data.status === "active") patch.started_at = new Date().toISOString();
     if (["ended","missed","declined"].includes(data.status)) patch.ended_at = new Date().toISOString();
-    await supabase.from("calls" as any).update(patch).eq("id", data.callId);
+    await (supabase as any).from("calls").update(patch).eq("id", data.callId);
     return { ok: true };
   });
