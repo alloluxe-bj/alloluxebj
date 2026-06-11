@@ -9,10 +9,14 @@ export const Route = createFileRoute("/_authenticated/app")({
 
 function Dispatcher() {
   const meFn = useServerFn(getMe);
-  const { data, isLoading } = useQuery({ queryKey: ["me"], queryFn: () => meFn() });
-  if (isLoading) return <div className="text-center py-12 text-muted-foreground">…</div>;
-  const to = data?.isAdmin ? "/dashboard"
-    : data?.isAssistant ? "/assistant"
+  const { data, isLoading, isFetching } = useQuery({ queryKey: ["me"], queryFn: () => meFn() });
+  // Block UI completely until role is known — prevents flashing the wrong dashboard.
+  if (isLoading || isFetching || !data) {
+    return <div className="min-h-[60vh] flex items-center justify-center text-muted-foreground">Chargement…</div>;
+  }
+  const to = data.isAdmin ? "/dashboard"
+    : data.isAssistant ? "/assistant"
+    : (data as any).isSupplier ? "/pickups"
     : "/deliveries";
   return <Navigate to={to} replace />;
 }
