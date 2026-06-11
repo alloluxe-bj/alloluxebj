@@ -132,32 +132,45 @@ function MessagesPage() {
             </div>
           ) : (
             convs.map((c: any) => (
-              <button key={c.id} onClick={() => setActiveConvId(c.id)}
-                className="w-full text-left bg-card rounded-xl p-3 border shadow-sm hover:bg-accent/40 transition flex items-center gap-3">
-                <div className="w-11 h-11 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold text-lg shrink-0">
-                  {(c.title ?? "?").charAt(0).toUpperCase()}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-medium truncate">{c.title}</span>
-                      {c.otherRole && (
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.otherRole)}`}>
-                          {roleLabel(c.otherRole)}
-                        </span>
-                      )}
+              <div key={c.id}
+                className="w-full bg-card rounded-xl p-3 border shadow-sm hover:bg-accent/40 transition flex items-center gap-3">
+                <button onClick={() => setActiveConvId(c.id)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
+                  <div className="w-11 h-11 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold text-lg shrink-0">
+                    {(c.title ?? "?").charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-medium truncate">{c.title}</span>
+                        {c.otherRole && (
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.otherRole)}`}>
+                            {roleLabel(c.otherRole)}
+                          </span>
+                        )}
+                      </div>
+                      {c.unread > 0 && <Badge className="bg-primary text-primary-foreground">{c.unread}</Badge>}
                     </div>
-                    {c.unread > 0 && <Badge className="bg-primary text-primary-foreground">{c.unread}</Badge>}
+                    <div className="text-xs text-muted-foreground truncate mt-0.5">
+                      {c.lastMessage ? (
+                        c.lastMessage.kind === "voice" ? "🎤 Note vocale"
+                        : c.lastMessage.kind === "call" ? `📞 ${c.lastMessage.content}`
+                        : c.lastMessage.content
+                      ) : "—"}
+                    </div>
                   </div>
-                  <div className="text-xs text-muted-foreground truncate mt-0.5">
-                    {c.lastMessage ? (
-                      c.lastMessage.kind === "voice" ? "🎤 Note vocale"
-                      : c.lastMessage.kind === "call" ? `📞 ${c.lastMessage.content}`
-                      : c.lastMessage.content
-                    ) : "—"}
-                  </div>
-                </div>
-              </button>
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (confirm("Retirer cette conversation de votre liste ? Les messages restent sauvegardés.")) {
+                      hideMut.mutate(c.id);
+                    }
+                  }}
+                  title="Retirer de ma liste"
+                  className="p-2 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             ))
           )}
         </div>
