@@ -156,8 +156,8 @@ function SalesPage() {
                       {meta.emoji} {meta.label}
                     </span>
                     <span className="text-[11px] text-muted-foreground">S{s.week_number}</span>
-                    {s.walk_in && <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground">🏬 Retrait</span>}
-                    {s.is_unassigned && !s.walk_in && <span className="text-[10px] px-2 py-0.5 rounded-full bg-status-progress/20 text-status-progress-foreground">À prendre</span>}
+                    {(s.is_pickup || s.walk_in) && <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground">🏪 Retrait</span>}
+                    {s.is_unassigned && !s.walk_in && !s.is_pickup && <span className="text-[10px] px-2 py-0.5 rounded-full bg-status-progress/20 text-status-progress-foreground">À prendre</span>}
                     {s.created_by_name && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
                         {s.created_by_role === "admin" ? "Admin" : s.created_by_name}
@@ -500,20 +500,15 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
 
 const create = useMutation({
   mutationFn: () => {
-    // ✅ Définir le status
-    let status = "En attente";
-
-    if (walkIn) {
-      status = "Retrait en attente";
-    }
-
+    // 🏬 "Retrait boutique" = is_pickup (NOT walk_in/livré).
+    // Backend will set status="ready_for_pickup" → 🏪 Retrait en attente.
     const data: any = {
       ...toPayload(main),
       client_phone: phone,
       scheduled_delivery_date: walkIn ? null : (date || null),
       assigned_to: walkIn ? null : (assignedTo || null),
-      walk_in: walkIn,
-      status: status, // ✅ AJOUT ICI
+      is_pickup: walkIn,
+      walk_in: false,
     };
 
     if (second && second.article) data.second_item = toPayload(second);
@@ -527,7 +522,7 @@ const create = useMutation({
     toast.success("Vente créée");
     setOpen(false);
     setMain(emptyItem()); setSecond(null); setThird(null);
-    setPhone("+229"); // 🔥 corrige ici aussi
+    setPhone("+229");
     setDate(""); setAssignedTo(""); setWalkIn(false);
   },
     onError: (e: any) => toast.error(e.message),

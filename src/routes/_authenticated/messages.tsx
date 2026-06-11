@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   listConversations, openDirectConversation, listContacts,
   listMessages, sendMessage, editMessage, deleteMessage, markRead,
-  getVoiceUploadUrl,
+  getVoiceUploadUrl, hideConversation,
 } from "@/lib/messaging.functions";
 import { getMe } from "@/lib/auth.functions";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   Send, Mic, Square, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X, Play, Pause,
-  Users, PhoneMissed, PhoneCall,
+  Users, PhoneMissed, PhoneCall, PhoneIncoming, PhoneOutgoing,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startOutgoingCall } from "@/components/GlobalCallProvider";
@@ -84,7 +84,13 @@ function MessagesPage() {
       setShowContacts(false);
       setActiveConvId(res.id);
       qc.invalidateQueries({ queryKey: ["conversations"] });
+      qc.invalidateQueries({ queryKey: ["messages", res.id] });
     },
+  });
+  const hideConvFn = useServerFn(hideConversation);
+  const hideMut = useMutation({
+    mutationFn: (id: string) => hideConvFn({ data: { conversationId: id } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["conversations"] }),
   });
 
   const activeConv = convs.find((c: any) => c.id === activeConvId);
@@ -126,32 +132,45 @@ function MessagesPage() {
             </div>
           ) : (
             convs.map((c: any) => (
-              <button key={c.id} onClick={() => setActiveConvId(c.id)}
-                className="w-full text-left bg-card rounded-xl p-3 border shadow-sm hover:bg-accent/40 transition flex items-center gap-3">
-                <div className="w-11 h-11 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold text-lg shrink-0">
-                  {(c.title ?? "?").charAt(0).toUpperCase()}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-medium truncate">{c.title}</span>
-                      {c.otherRole && (
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.otherRole)}`}>
-                          {roleLabel(c.otherRole)}
-                        </span>
-                      )}
+              <div key={c.id}
+                className="w-full bg-card rounded-xl p-3 border shadow-sm hover:bg-accent/40 transition flex items-center gap-3">
+                <button onClick={() => setActiveConvId(c.id)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
+                  <div className="w-11 h-11 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold text-lg shrink-0">
+                    {(c.title ?? "?").charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-medium truncate">{c.title}</span>
+                        {c.otherRole && (
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.otherRole)}`}>
+                            {roleLabel(c.otherRole)}
+                          </span>
+                        )}
+                      </div>
+                      {c.unread > 0 && <Badge className="bg-primary text-primary-foreground">{c.unread}</Badge>}
                     </div>
-                    {c.unread > 0 && <Badge className="bg-primary text-primary-foreground">{c.unread}</Badge>}
+                    <div className="text-xs text-muted-foreground truncate mt-0.5">
+                      {c.lastMessage ? (
+                        c.lastMessage.kind === "voice" ? "🎤 Note vocale"
+                        : c.lastMessage.kind === "call" ? `📞 ${c.lastMessage.content}`
+                        : c.lastMessage.content
+                      ) : "—"}
+                    </div>
                   </div>
-                  <div className="text-xs text-muted-foreground truncate mt-0.5">
-                    {c.lastMessage ? (
-                      c.lastMessage.kind === "voice" ? "🎤 Note vocale"
-                      : c.lastMessage.kind === "call" ? `📞 ${c.lastMessage.content}`
-                      : c.lastMessage.content
-                    ) : "—"}
-                  </div>
-                </div>
-              </button>
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (confirm("Retirer cette conversation de votre liste ? Les messages restent sauvegardés.")) {
+                      hideMut.mutate(c.id);
+                    }
+                  }}
+                  title="Retirer de ma liste"
+                  className="p-2 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             ))
           )}
         </div>
@@ -351,14 +370,36 @@ function ChatPanel({
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-secondary/10 to-secondary/30">
         {msgs.map((m: any) => {
           if (m.kind === "call") {
-            const missed = (m.content ?? "").toLowerCase().includes("manqué");
+            const text = (m.content ?? "");
+            const lc = text.toLowerCase();
+            const missed = lc.includes("manqué");
+            const isVideo = lc.includes("vidéo") || lc.includes("video");
+            const mine = m.sender_id === me?.userId;
+            // direction: caller = outgoing for caller, incoming/missed for receiver
+            const label = missed
+              ? (mine ? "Appel manqué (sans réponse)" : "Appel manqué")
+              : (mine ? "Appel sortant" : "Appel entrant");
+            const Icon = missed ? PhoneMissed : (mine ? PhoneOutgoing : PhoneIncoming);
+            const clickable = missed; // tap to call back
+            const Tag: any = clickable ? "button" : "div";
             return (
-              <div key={m.id} className="flex justify-center">
-                <div className={`text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5 ${missed ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>
-                  {missed ? <PhoneMissed className="w-3 h-3" /> : <PhoneCall className="w-3 h-3" />}
-                  <span>{m.content}</span>
-                  <span className="opacity-60">· {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                </div>
+              <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <Tag
+                  onClick={clickable ? () => onCall(isVideo ? "video" : "audio") : undefined}
+                  className={`text-xs px-3 py-2 rounded-2xl flex items-center gap-2 shadow ${
+                    missed ? "bg-destructive/10 text-destructive hover:bg-destructive/20 cursor-pointer ring-1 ring-destructive/30" :
+                    mine ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+                  }`}
+                  title={clickable ? "Rappeler" : undefined}
+                >
+                  <Icon className="w-4 h-4" />
+                  <div className="flex flex-col items-start">
+                    <span className="font-medium">{label}{isVideo ? " · Vidéo" : " · Audio"}</span>
+                    <span className="opacity-70 text-[10px]">
+                      {text} · {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
+                </Tag>
               </div>
             );
           }

@@ -76,6 +76,10 @@ export interface MeshHandle {
   handleSignal: (from: string, payload: SignalPayload) => Promise<void>;
   setMuted: (m: boolean) => void;
   setVideoOff: (v: boolean) => void;
+  switchCamera: () => Promise<void>;
+  startScreenShare: () => Promise<void>;
+  stopScreenShare: () => Promise<void>;
+  isScreenSharing: () => boolean;
   close: () => void;
   peers: Map<string, { pc: RTCPeerConnection; stream: MediaStream }>;
 }
@@ -87,11 +91,15 @@ export async function createMesh(opts: {
   sendSignal: (toUser: string, payload: SignalPayload) => Promise<void> | void;
   onRemoteUpdate: () => void;
 }): Promise<MeshHandle> {
+  let facing: "user" | "environment" = "user";
   const localStream = await navigator.mediaDevices.getUserMedia({
     audio: true,
-    video: opts.withVideo ? { facingMode: "user" } : false,
+    video: opts.withVideo ? { facingMode: facing } : false,
   });
   const peers = new Map<string, { pc: RTCPeerConnection; stream: MediaStream }>();
+
+  let originalVideoTrack: MediaStreamTrack | null = localStream.getVideoTracks()[0] ?? null;
+  let screenStream: MediaStream | null = null;
 
   function mkPeer(remoteUserId: string) {
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
@@ -111,7 +119,6 @@ export async function createMesh(opts: {
   async function addPeer(remoteUserId: string) {
     if (peers.has(remoteUserId)) return;
     const pc = mkPeer(remoteUserId);
-    // Deterministic offerer: lower id offers.
     if (opts.selfId < remoteUserId) {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -129,10 +136,7 @@ export async function createMesh(opts: {
 
   async function handleSignal(from: string, payload: SignalPayload) {
     let entry = peers.get(from);
-    if (!entry) {
-      mkPeer(from);
-      entry = peers.get(from)!;
-    }
+    if (!entry) { mkPeer(from); entry = peers.get(from)!; }
     const pc = entry.pc;
     if (payload.type === "offer") {
       await pc.setRemoteDescription(payload.sdp);
@@ -149,15 +153,74 @@ export async function createMesh(opts: {
   function setMuted(m: boolean) { localStream.getAudioTracks().forEach((t) => (t.enabled = !m)); }
   function setVideoOff(v: boolean) { localStream.getVideoTracks().forEach((t) => (t.enabled = !v)); }
 
+  async function replaceVideoTrack(newTrack: MediaStreamTrack | null) {
+    // Replace on every peer connection
+    peers.forEach(({ pc }) => {
+      const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
+      if (sender) sender.replaceTrack(newTrack);
+    });
+    // Update local stream too so the local <video> preview reflects the change
+    const old = localStream.getVideoTracks()[0];
+    if (old) { localStream.removeTrack(old); try { old.stop(); } catch {} }
+    if (newTrack) localStream.addTrack(newTrack);
+  }
+
+  async function switchCamera() {
+    if (screenStream) return; // not while screen sharing
+    facing = facing === "user" ? "environment" : "user";
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: facing } } });
+      const track = s.getVideoTracks()[0];
+      await replaceVideoTrack(track);
+      originalVideoTrack = track;
+    } catch {
+      // Fallback when "exact" facingMode is not supported
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } });
+      const track = s.getVideoTracks()[0];
+      await replaceVideoTrack(track);
+      originalVideoTrack = track;
+    }
+  }
+
+  async function startScreenShare() {
+    if (screenStream) return;
+    const s = await (navigator.mediaDevices as any).getDisplayMedia({ video: true, audio: false });
+    screenStream = s;
+    const track = s.getVideoTracks()[0];
+    // When the user stops sharing via browser UI, revert automatically
+    track.onended = () => { stopScreenShare().catch(() => {}); };
+    await replaceVideoTrack(track);
+  }
+
+  async function stopScreenShare() {
+    if (!screenStream) return;
+    try { screenStream.getTracks().forEach((t) => t.stop()); } catch {}
+    screenStream = null;
+    // Restore camera
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } });
+      const track = s.getVideoTracks()[0];
+      await replaceVideoTrack(track);
+      originalVideoTrack = track;
+    } catch {
+      await replaceVideoTrack(null);
+    }
+  }
+
+  function isScreenSharing() { return !!screenStream; }
+
   function close() {
     peers.forEach(({ pc }) => { try { pc.close(); } catch {} });
     peers.clear();
+    if (screenStream) { try { screenStream.getTracks().forEach((t) => t.stop()); } catch {} screenStream = null; }
     localStream.getTracks().forEach((t) => t.stop());
   }
 
   return {
     localStream, peers, addPeer, removePeer,
     getRemoteStream: (id) => peers.get(id)?.stream,
-    handleSignal, setMuted, setVideoOff, close,
+    handleSignal, setMuted, setVideoOff,
+    switchCamera, startScreenShare, stopScreenShare, isScreenSharing,
+    close,
   };
 }

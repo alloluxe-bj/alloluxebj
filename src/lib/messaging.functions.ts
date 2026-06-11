@@ -3,14 +3,17 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 
 // List conversations for current user with last message preview + unread count.
+// Hidden conversations (hidden_at IS NOT NULL) are excluded — they reappear
+// automatically when a new message arrives (DB trigger clears hidden_at).
 export const listConversations = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const { data: parts } = await supabase
+    const { data: parts } = await (supabase as any)
       .from("conversation_participants")
-      .select("conversation_id,last_read_at")
-      .eq("user_id", userId);
+      .select("conversation_id,last_read_at,hidden_at")
+      .eq("user_id", userId)
+      .is("hidden_at", null);
     const convIds = (parts ?? []).map((p: any) => p.conversation_id);
     if (convIds.length === 0) return [];
     const lastReadMap = new Map((parts ?? []).map((p: any) => [p.conversation_id, p.last_read_at]));
@@ -108,7 +111,13 @@ export const openDirectConversation = createServerFn({ method: "POST" })
       if (sharedIds.length > 0) {
         const { data: directs } = await supabase
           .from("conversations").select("id,type").in("id", sharedIds).eq("type", "direct" as any);
-        if (directs && directs.length > 0) return { id: directs[0].id };
+        if (directs && directs.length > 0) {
+          // Re-opening: clear my hidden flag so the conversation reappears with full history.
+          await (supabase as any).from("conversation_participants")
+            .update({ hidden_at: null })
+            .eq("conversation_id", directs[0].id).eq("user_id", userId);
+          return { id: directs[0].id };
+        }
       }
     }
     // Create new — use admin to bypass the "select-after-insert" RLS check
@@ -122,6 +131,22 @@ export const openDirectConversation = createServerFn({ method: "POST" })
       { conversation_id: conv.id, user_id: data.otherUserId },
     ]);
     return { id: conv.id };
+  });
+
+/**
+ * Soft-remove a conversation from MY list only. Other participants still see it.
+ * Cleared automatically when a new message is inserted (DB trigger).
+ */
+export const hideConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ conversationId: z.string().uuid() }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    await (supabase as any).from("conversation_participants")
+      .update({ hidden_at: new Date().toISOString() })
+      .eq("conversation_id", data.conversationId)
+      .eq("user_id", userId);
+    return { ok: true };
   });
 
 // List messages of a conversation (newest last for display).

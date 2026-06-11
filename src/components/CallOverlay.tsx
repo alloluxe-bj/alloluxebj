@@ -9,7 +9,7 @@ import { createMesh, type MeshHandle, type SignalPayload } from "@/lib/webrtc-cl
 import { Button } from "@/components/ui/button";
 import {
   Phone, PhoneOff, Video, VideoOff, Mic, MicOff, Volume2, VolumeX,
-  Users, UserPlus, Circle, StopCircle, X,
+  Users, UserPlus, Circle, StopCircle, X, SwitchCamera, MonitorUp, MonitorOff,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startRingtone, stopRingtone } from "@/lib/ringtone";
@@ -77,6 +77,7 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
   const [showAdd, setShowAdd] = useState(false);
   const [contacts, setContacts] = useState<any[]>([]);
   const [recording, setRecording] = useState(false);
+  const [screenSharing, setScreenSharing] = useState(false);
   const startedAtRef = useRef<number | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const recChunksRef = useRef<Blob[]>([]);
@@ -235,6 +236,19 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
 
   function toggleMute() { const m = !muted; setMuted(m); meshRef.current?.setMuted(m); }
   function toggleVideo() { const v = !videoOff; setVideoOff(v); meshRef.current?.setVideoOff(v); }
+  async function flipCamera() {
+    try { await meshRef.current?.switchCamera(); }
+    catch (e: any) { notify({ kind: "info", title: "Caméra", body: e?.message || "Bascule impossible" }); }
+  }
+  async function toggleScreenShare() {
+    const mesh = meshRef.current; if (!mesh) return;
+    try {
+      if (mesh.isScreenSharing()) { await mesh.stopScreenShare(); setScreenSharing(false); }
+      else { await mesh.startScreenShare(); setScreenSharing(true); }
+    } catch (e: any) {
+      notify({ kind: "info", title: "Partage d'écran", body: e?.message || "Action annulée" });
+    }
+  }
   async function toggleSpeaker() {
     const next = !speaker; setSpeaker(next);
     const el = remoteAudioRef.current;
@@ -400,6 +414,14 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
                 {videoOff ? <VideoOff /> : <Video />}
               </Button>
             )}
+            {call.kind === "video" && !screenSharing && (
+              <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={flipCamera} title="Changer de caméra">
+                <SwitchCamera />
+              </Button>
+            )}
+            <Button size="icon" variant={screenSharing ? "default" : "secondary"} className="rounded-full w-12 h-12" onClick={toggleScreenShare} title={screenSharing ? "Arrêter le partage" : "Partager l'écran"}>
+              {screenSharing ? <MonitorOff /> : <MonitorUp />}
+            </Button>
             <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={openAdd} title="Ajouter">
               <UserPlus />
             </Button>
