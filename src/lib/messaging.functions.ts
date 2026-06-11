@@ -66,6 +66,8 @@ export const listConversations = createServerFn({ method: "GET" })
           id: p.user_id,
           name: prof?.full_name ?? prof?.email ?? "Inconnu",
           role: roleMap.get(p.user_id) ?? "delivery",
+          is_online: !!prof?.is_online,
+          last_seen_at: prof?.last_seen_at ?? null,
         };
       });
       const other = members.find((m: any) => m.id !== userId);
@@ -76,6 +78,8 @@ export const listConversations = createServerFn({ method: "GET" })
         title: c.title ?? other?.name ?? "Conversation",
         otherRole: other?.role,
         otherId: other?.id,
+        otherOnline: other?.is_online,
+        otherLastSeen: other?.last_seen_at,
         members,
         lastMessage: lm ? {
           kind: lm.kind,
