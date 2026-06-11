@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  listConversations, openDirectConversation, listContacts,
+  listConversations, openDirectConversation, openGroupConversation, listContacts,
   listMessages, sendMessage, editMessage, deleteMessage, markRead,
   getVoiceUploadUrl, hideConversation,
 } from "@/lib/messaging.functions";
