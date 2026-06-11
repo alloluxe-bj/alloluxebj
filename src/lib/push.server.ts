@@ -16,6 +16,9 @@ export type PushPayload = {
   url?: string;
   tag?: string;
   icon?: string;
+  requireInteraction?: boolean;
+  actions?: { action: string; title: string }[];
+  data?: Record<string, unknown>;
 };
 
 export async function sendWebPushToUser(userId: string, payload: PushPayload): Promise<number> {
