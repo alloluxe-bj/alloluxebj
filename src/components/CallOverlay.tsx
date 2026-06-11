@@ -347,39 +347,22 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
 
       {/* Streams */}
       <div className="flex-1 overflow-auto p-3">
-        {call.kind === "video" && phase === "active" ? (
-          <div className={`grid gap-2 ${remoteJoined.length <= 1 ? "grid-cols-1" : remoteJoined.length <= 4 ? "grid-cols-2" : "grid-cols-3"}`}>
-            {remoteJoined.map((p) => (
-              <RemoteTile key={p.user_id} userId={p.user_id} name={p.name} mesh={meshRef.current} />
-            ))}
-            <div className="relative bg-black rounded-lg overflow-hidden aspect-video">
-              <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-              <div className="absolute bottom-1 left-1 text-[10px] bg-black/50 px-1.5 py-0.5 rounded">Moi</div>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center h-full gap-4">
-            {isGroup ? (
-              <div className="flex flex-wrap justify-center gap-3 max-w-md">
-                {joined.map((p) => (
-                  <div key={p.user_id} className="flex flex-col items-center">
-                    <div className="w-16 h-16 rounded-full bg-white/10 flex items-center justify-center text-2xl font-bold">
-                      {(p.name ?? "?").charAt(0).toUpperCase()}
-                    </div>
-                    <div className="text-xs mt-1 max-w-[80px] truncate">{p.user_id === me?.userId ? "Moi" : p.name}</div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="w-32 h-32 rounded-full bg-white/10 flex items-center justify-center text-5xl font-bold">
-                {(call.peerName ?? "?").charAt(0).toUpperCase()}
-              </div>
-            )}
-            {phase === "active" && joined.length < participants.length && (
-              <div className="text-xs opacity-60">
-                En attente : {participants.filter((p) => p.status === "invited").map((p) => p.name).join(", ")}
-              </div>
-            )}
+        <ParticipantGrid
+          participants={participants}
+          joined={joined}
+          me={me}
+          mesh={meshRef.current}
+          kind={call.kind}
+          phase={phase}
+          videoOff={videoOff}
+          muted={muted}
+          localVideoRef={localVideoRef}
+          focusedId={focusedId}
+          onFocus={(id) => setFocusedId((cur) => cur === id ? null : id)}
+        />
+        {phase === "active" && joined.length < participants.length && (
+          <div className="text-center text-xs opacity-60 mt-3">
+            En attente : {participants.filter((p) => p.status === "invited").map((p) => p.name).join(", ")}
           </div>
         )}
       </div>
