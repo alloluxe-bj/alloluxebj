@@ -3,14 +3,17 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 
 // List conversations for current user with last message preview + unread count.
+// Hidden conversations (hidden_at IS NOT NULL) are excluded — they reappear
+// automatically when a new message arrives (DB trigger clears hidden_at).
 export const listConversations = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const { data: parts } = await supabase
+    const { data: parts } = await (supabase as any)
       .from("conversation_participants")
-      .select("conversation_id,last_read_at")
-      .eq("user_id", userId);
+      .select("conversation_id,last_read_at,hidden_at")
+      .eq("user_id", userId)
+      .is("hidden_at", null);
     const convIds = (parts ?? []).map((p: any) => p.conversation_id);
     if (convIds.length === 0) return [];
     const lastReadMap = new Map((parts ?? []).map((p: any) => [p.conversation_id, p.last_read_at]));
