@@ -263,20 +263,30 @@ export const listMessages = createServerFn({ method: "POST" })
     const { supabase } = context;
     const { data: msgs, error } = await (supabase as any)
       .from("messages")
-      .select("id,conversation_id,sender_id,kind,content,voice_url,voice_duration_ms,edited_at,deleted_at,created_at,call_id")
+      .select("id,conversation_id,sender_id,kind,content,voice_url,voice_duration_ms,media_url,media_thumb_url,media_mime,media_width,media_height,edited_at,deleted_at,created_at,call_id")
       .eq("conversation_id", data.conversationId)
       .order("created_at", { ascending: true })
       .limit(data.limit);
     if (error) throw new Error(error.message);
-    // Sign voice URLs (bucket private)
+    // Sign URLs (private buckets)
     const out: any[] = [];
     for (const m of msgs ?? []) {
-      let url = m.voice_url;
+      let voiceSigned = null;
+      let mediaSigned = null;
+      let thumbSigned = null;
       if (m.kind === "voice" && m.voice_url) {
-        const { data: signed } = await supabase.storage.from("voice-notes").createSignedUrl(m.voice_url, 3600);
-        url = signed?.signedUrl ?? null;
+        const { data: s } = await supabase.storage.from("voice-notes").createSignedUrl(m.voice_url, 3600);
+        voiceSigned = s?.signedUrl ?? null;
       }
-      out.push({ ...m, voice_signed_url: url });
+      if ((m.kind === "image" || m.kind === "sticker") && m.media_url) {
+        const { data: s } = await supabase.storage.from("chat-media").createSignedUrl(m.media_url, 3600);
+        mediaSigned = s?.signedUrl ?? null;
+        if (m.media_thumb_url) {
+          const { data: t } = await supabase.storage.from("chat-media").createSignedUrl(m.media_thumb_url, 3600);
+          thumbSigned = t?.signedUrl ?? null;
+        }
+      }
+      out.push({ ...m, voice_signed_url: voiceSigned, media_signed_url: mediaSigned, media_thumb_signed_url: thumbSigned });
     }
     return out;
   });
@@ -285,22 +295,34 @@ export const sendMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i) => z.object({
     conversationId: z.string().uuid(),
-    kind: z.enum(["text", "voice"]).default("text"),
+    kind: z.enum(["text", "voice", "image", "sticker"]).default("text"),
     content: z.string().max(4000).optional(),
     voice_path: z.string().max(500).optional(),
     voice_duration_ms: z.number().int().min(0).max(10 * 60 * 1000).optional(),
+    media_path: z.string().max(500).optional(),
+    media_thumb_path: z.string().max(500).optional(),
+    media_mime: z.string().max(80).optional(),
+    media_width: z.number().int().min(1).max(10000).optional(),
+    media_height: z.number().int().min(1).max(10000).optional(),
   }).parse(i))
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
     if (data.kind === "text" && !data.content?.trim()) throw new Error("Message vide");
     if (data.kind === "voice" && !data.voice_path) throw new Error("Note vocale manquante");
+    if (data.kind === "image" && !data.media_path) throw new Error("Image manquante");
+    if (data.kind === "sticker" && !data.content && !data.media_path) throw new Error("Sticker manquant");
     const { data: m, error } = await supabase.from("messages").insert({
       conversation_id: data.conversationId,
       sender_id: userId,
       kind: data.kind as any,
-      content: data.kind === "text" ? data.content!.trim() : null,
+      content: data.kind === "text" ? data.content!.trim() : (data.kind === "sticker" ? (data.content ?? null) : null),
       voice_url: data.kind === "voice" ? data.voice_path : null,
       voice_duration_ms: data.voice_duration_ms ?? null,
+      media_url: (data.kind === "image" || data.kind === "sticker") ? data.media_path : null,
+      media_thumb_url: data.media_thumb_path ?? null,
+      media_mime: data.media_mime ?? null,
+      media_width: data.media_width ?? null,
+      media_height: data.media_height ?? null,
     }).select("id,created_at").single();
     if (error) throw new Error(error.message);
 
@@ -314,7 +336,11 @@ export const sendMessage = createServerFn({ method: "POST" })
       ]);
       const recipients = (parts ?? []).map((p: any) => p.user_id).filter((id: string) => id !== userId);
       const name = sender?.full_name ?? sender?.email ?? "Quelqu'un";
-      const body = data.kind === "voice" ? "🎤 Note vocale" : (data.content ?? "");
+      const body =
+        data.kind === "voice" ? "🎤 Note vocale" :
+        data.kind === "image" ? "📷 Photo" :
+        data.kind === "sticker" ? "💟 Sticker" :
+        (data.content ?? "");
       await sendWebPushToUsers(recipients, {
         title: `💬 ${name}`,
         body,
@@ -395,3 +421,20 @@ export const getVoiceUploadUrl = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { path, token: signed.token, signedUrl: signed.signedUrl };
   });
+
+// Signed upload URL for chat images / stickers (chat-media bucket)
+export const getChatMediaUploadUrl = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({
+    filename: z.string().min(1).max(120),
+    kind: z.enum(["image", "sticker"]).default("image"),
+  }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const safe = data.filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = `${userId}/${data.kind}/${Date.now()}-${safe}`;
+    const { data: signed, error } = await supabase.storage.from("chat-media").createSignedUploadUrl(path);
+    if (error) throw new Error(error.message);
+    return { path, token: signed.token, signedUrl: signed.signedUrl };
+  });
+

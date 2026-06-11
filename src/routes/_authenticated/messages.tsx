@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   listConversations, openDirectConversation, openGroupConversation, listContacts,
   listMessages, sendMessage, editMessage, deleteMessage, markRead,
-  getVoiceUploadUrl, hideConversation,
+  getVoiceUploadUrl, getChatMediaUploadUrl, hideConversation,
 } from "@/lib/messaging.functions";
 import { getMe } from "@/lib/auth.functions";
 import { Button } from "@/components/ui/button";
@@ -14,11 +14,12 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   Send, Mic, Square, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X, Play, Pause,
-  Users, PhoneMissed, PhoneCall, PhoneIncoming, PhoneOutgoing,
+  Users, PhoneMissed, PhoneCall, PhoneIncoming, PhoneOutgoing, Image as ImageIcon, Smile,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startOutgoingCall } from "@/components/GlobalCallProvider";
 import { formatLastSeen as formatLastSeenInline } from "@/components/Presence";
+import { VoicePlayer, ImageBubble, StickerBubble, StickerPicker } from "@/components/ChatMedia";
 
 export const Route = createFileRoute("/_authenticated/messages")({
   ssr: false,
@@ -329,17 +330,22 @@ function ChatPanel({
   const delFn = useServerFn(deleteMessage);
   const markFn = useServerFn(markRead);
   const voiceUrlFn = useServerFn(getVoiceUploadUrl);
+  const mediaUrlFn = useServerFn(getChatMediaUploadUrl);
 
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [voicePreview, setVoicePreview] = useState<{ blob: Blob; url: string; durationMs: number } | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [imagePreviews, setImagePreviews] = useState<{ file: File; url: string }[]>([]);
+  const [showStickers, setShowStickers] = useState(false);
+  const [uploadingImg, setUploadingImg] = useState(false);
   const recRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const recStartRef = useRef<number>(0);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   const { data: msgs = [] } = useQuery({
     queryKey: ["messages", conv?.id],
@@ -412,6 +418,73 @@ function ChatPanel({
       qc.invalidateQueries({ queryKey: ["messages", conv.id] });
       discardPreview();
     } catch (e: any) { notify({ kind: "info", title: "Erreur envoi", body: e.message }); }
+  }
+
+  // ---- Images ----
+  async function compressImage(file: File): Promise<{ blob: Blob; width: number; height: number; thumb: Blob }> {
+    const dataUrl = await new Promise<string>((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result as string);
+      r.onerror = rej; r.readAsDataURL(file);
+    });
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i); i.onerror = rej; i.src = dataUrl;
+    });
+    function draw(maxDim: number, quality: number): Promise<Blob> {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const ctx = c.getContext("2d")!; ctx.drawImage(img, 0, 0, w, h);
+      return new Promise((res) => c.toBlob((b) => res(b!), "image/jpeg", quality));
+    }
+    const blob = await draw(1600, 0.82);
+    const thumb = await draw(400, 0.7);
+    return { blob, width: img.width, height: img.height, thumb };
+  }
+
+  function onPickImages(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []).filter((f) => f.type.startsWith("image/")).slice(0, 10);
+    e.target.value = "";
+    const previews = files.map((f) => ({ file: f, url: URL.createObjectURL(f) }));
+    setImagePreviews((cur) => [...cur, ...previews]);
+  }
+  function removePreview(idx: number) {
+    setImagePreviews((cur) => {
+      const c = [...cur]; const [r] = c.splice(idx, 1); if (r) URL.revokeObjectURL(r.url);
+      return c;
+    });
+  }
+  async function sendImages() {
+    if (!imagePreviews.length) return;
+    setUploadingImg(true);
+    try {
+      for (const p of imagePreviews) {
+        const { blob, width, height, thumb } = await compressImage(p.file);
+        const baseName = p.file.name.replace(/\.[^.]+$/, "") + ".jpg";
+        const main = await mediaUrlFn({ data: { filename: baseName, kind: "image" } });
+        await fetch(main.signedUrl, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
+        const t = await mediaUrlFn({ data: { filename: "thumb-" + baseName, kind: "image" } });
+        await fetch(t.signedUrl, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: thumb });
+        await sendMsgFn({ data: {
+          conversationId: conv.id, kind: "image",
+          media_path: main.path, media_thumb_path: t.path,
+          media_mime: "image/jpeg", media_width: width, media_height: height,
+        } });
+      }
+      imagePreviews.forEach((p) => URL.revokeObjectURL(p.url));
+      setImagePreviews([]);
+      qc.invalidateQueries({ queryKey: ["messages", conv.id] });
+    } catch (e: any) {
+      notify({ kind: "info", title: "Erreur envoi photo", body: e.message });
+    } finally { setUploadingImg(false); }
+  }
+  async function sendSticker(emoji: string) {
+    setShowStickers(false);
+    try {
+      await sendMsgFn({ data: { conversationId: conv.id, kind: "sticker", content: emoji } });
+      qc.invalidateQueries({ queryKey: ["messages", conv.id] });
+    } catch (e: any) { notify({ kind: "info", title: "Erreur sticker", body: e.message }); }
   }
 
   if (!conv) return null;
@@ -519,18 +592,32 @@ function ChatPanel({
             : null;
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm shadow ${mine ? "bg-primary text-primary-foreground rounded-br-md" : "bg-card border rounded-bl-md"}`}>
+              {m.kind === "sticker" && !m.deleted_at ? (
+                <div className="flex flex-col items-end">
+                  {senderName && <div className="text-[10px] font-semibold text-violet-600 mb-0.5 px-1">{senderName}</div>}
+                  {m.media_signed_url
+                    ? <StickerBubble src={m.media_signed_url} />
+                    : <span className="text-6xl leading-none p-1 select-none">{m.content}</span>}
+                  <div className="text-[10px] mt-0.5 text-muted-foreground flex items-center gap-2">
+                    <span>{new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                    {mine && <button onClick={() => delMut.mutate(m.id)}><Trash2 className="w-3 h-3" /></button>}
+                  </div>
+                </div>
+              ) : (
+              <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm shadow ${mine ? "bg-primary text-primary-foreground rounded-br-md" : "bg-card border rounded-bl-md"} ${m.kind === "image" ? "p-1" : ""}`}>
                 {senderName && (
-                  <div className="text-[10px] font-semibold text-violet-600 mb-0.5">{senderName}</div>
+                  <div className={`text-[10px] font-semibold mb-0.5 ${m.kind === "image" ? "px-2 pt-1" : ""} text-violet-600`}>{senderName}</div>
                 )}
                 {m.deleted_at ? (
                   <em className="opacity-70">Message supprimé</em>
                 ) : m.kind === "voice" ? (
-                  <audio controls src={m.voice_signed_url ?? ""} className="max-w-[220px]" />
+                  <VoicePlayer src={m.voice_signed_url ?? null} mine={mine} />
+                ) : m.kind === "image" ? (
+                  <ImageBubble src={m.media_signed_url ?? null} thumb={m.media_thumb_signed_url ?? null} />
                 ) : (
                   <span className="whitespace-pre-wrap break-words">{m.content}</span>
                 )}
-                <div className={`text-[10px] mt-1 flex items-center gap-2 ${mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
+                <div className={`text-[10px] mt-1 flex items-center gap-2 ${mine ? "text-primary-foreground/70" : "text-muted-foreground"} ${m.kind === "image" ? "px-2 pb-1" : ""}`}>
                   <span>{new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                   {m.edited_at && <span>(modifié)</span>}
                   {mine && !m.deleted_at && (
@@ -545,10 +632,28 @@ function ChatPanel({
                   )}
                 </div>
               </div>
+              )}
             </div>
           );
         })}
       </div>
+
+      {imagePreviews.length > 0 && (
+        <div className="p-2 border-t bg-secondary/30 flex items-center gap-2 overflow-x-auto">
+          {imagePreviews.map((p, i) => (
+            <div key={i} className="relative shrink-0">
+              <img src={p.url} className="w-16 h-16 object-cover rounded-lg border" />
+              <button type="button" onClick={() => removePreview(i)}
+                className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full w-5 h-5 flex items-center justify-center text-[10px]">
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          ))}
+          <Button size="sm" disabled={uploadingImg} onClick={sendImages} className="ml-auto">
+            {uploadingImg ? "Envoi…" : `Envoyer (${imagePreviews.length})`}
+          </Button>
+        </div>
+      )}
 
       {voicePreview ? (
         <div className="p-2 border-t flex items-center gap-2 bg-secondary/30">
@@ -561,7 +666,15 @@ function ChatPanel({
           <Button size="icon" onClick={sendVoice} title="Envoyer"><Send className="w-4 h-4" /></Button>
         </div>
       ) : (
-        <div className="p-2 border-t flex items-center gap-2 bg-card">
+        <div className="relative p-2 border-t flex items-center gap-1 bg-card">
+          <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={onPickImages} />
+          <Button size="icon" variant="ghost" title="Photo" onClick={() => imageInputRef.current?.click()}>
+            <ImageIcon className="w-5 h-5" />
+          </Button>
+          <Button size="icon" variant="ghost" title="Sticker" onClick={() => setShowStickers((v) => !v)}>
+            <Smile className="w-5 h-5" />
+          </Button>
+          {showStickers && <StickerPicker onPick={(s) => sendSticker(s.emoji)} onClose={() => setShowStickers(false)} />}
           <Input
             value={text}
             onChange={(e) => setText(e.target.value)}

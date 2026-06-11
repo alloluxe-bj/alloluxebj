@@ -5,11 +5,22 @@ export type SignalPayload =
   | { type: "answer"; sdp: RTCSessionDescriptionInit; from?: string }
   | { type: "ice"; candidate: RTCIceCandidateInit; from?: string };
 
+// Public STUN + free OpenRelay TURN (Metered) — TURN is essential for calls that
+// cross symmetric NATs (mobile data ↔ wifi). These credentials are public/free
+// and rate-limited; for production traffic, replace with your own TURN provider.
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
   { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+  { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+  { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
 ];
+
+function logCall(...args: any[]) {
+  // eslint-disable-next-line no-console
+  console.log("[call]", ...args);
+}
 
 export interface PeerHandle {
   pc: RTCPeerConnection;
@@ -104,14 +115,24 @@ export async function createMesh(opts: {
   function mkPeer(remoteUserId: string) {
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     const stream = new MediaStream();
-    localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+    localStream.getTracks().forEach((t) => {
+      const sender = pc.addTrack(t, localStream);
+      logCall("addTrack →", remoteUserId, t.kind, "enabled=", t.enabled, "sender?", !!sender);
+    });
     pc.ontrack = (e) => {
-      e.streams[0].getTracks().forEach((t) => { if (!stream.getTracks().includes(t)) stream.addTrack(t); });
+      logCall("ontrack ←", remoteUserId, e.track.kind, "streams=", e.streams.length);
+      e.streams[0].getTracks().forEach((t) => {
+        if (!stream.getTracks().includes(t)) stream.addTrack(t);
+      });
+      // Some browsers (Safari) require explicit unmute
+      e.track.onunmute = () => logCall("remote track unmuted", remoteUserId, e.track.kind);
       opts.onRemoteUpdate();
     };
     pc.onicecandidate = (e) => {
       if (e.candidate) opts.sendSignal(remoteUserId, { type: "ice", candidate: e.candidate.toJSON() });
     };
+    pc.oniceconnectionstatechange = () => logCall("iceState", remoteUserId, pc.iceConnectionState);
+    pc.onconnectionstatechange = () => logCall("connState", remoteUserId, pc.connectionState);
     peers.set(remoteUserId, { pc, stream });
     return pc;
   }
