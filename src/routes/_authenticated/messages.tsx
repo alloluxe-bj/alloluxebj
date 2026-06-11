@@ -634,28 +634,25 @@ function ChatPanel({
               </div>
               )}
             </div>
-          );
-                  <span className="whitespace-pre-wrap break-words">{m.content}</span>
-                )}
-                <div className={`text-[10px] mt-1 flex items-center gap-2 ${mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
-                  <span>{new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                  {m.edited_at && <span>(modifié)</span>}
-                  {mine && !m.deleted_at && (
-                    <>
-                      {m.kind === "text" && (
-                        <button onClick={() => { setEditingId(m.id); setText(m.content ?? ""); }}>
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                      )}
-                      <button onClick={() => delMut.mutate(m.id)}><Trash2 className="w-3 h-3" /></button>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
         })}
       </div>
+
+      {imagePreviews.length > 0 && (
+        <div className="p-2 border-t bg-secondary/30 flex items-center gap-2 overflow-x-auto">
+          {imagePreviews.map((p, i) => (
+            <div key={i} className="relative shrink-0">
+              <img src={p.url} className="w-16 h-16 object-cover rounded-lg border" />
+              <button type="button" onClick={() => removePreview(i)}
+                className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full w-5 h-5 flex items-center justify-center text-[10px]">
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          ))}
+          <Button size="sm" disabled={uploadingImg} onClick={sendImages} className="ml-auto">
+            {uploadingImg ? "Envoi…" : `Envoyer (${imagePreviews.length})`}
+          </Button>
+        </div>
+      )}
 
       {voicePreview ? (
         <div className="p-2 border-t flex items-center gap-2 bg-secondary/30">
@@ -668,7 +665,15 @@ function ChatPanel({
           <Button size="icon" onClick={sendVoice} title="Envoyer"><Send className="w-4 h-4" /></Button>
         </div>
       ) : (
-        <div className="p-2 border-t flex items-center gap-2 bg-card">
+        <div className="relative p-2 border-t flex items-center gap-1 bg-card">
+          <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={onPickImages} />
+          <Button size="icon" variant="ghost" title="Photo" onClick={() => imageInputRef.current?.click()}>
+            <ImageIcon className="w-5 h-5" />
+          </Button>
+          <Button size="icon" variant="ghost" title="Sticker" onClick={() => setShowStickers((v) => !v)}>
+            <Smile className="w-5 h-5" />
+          </Button>
+          {showStickers && <StickerPicker onPick={(s) => sendSticker(s.emoji)} onClose={() => setShowStickers(false)} />}
           <Input
             value={text}
             onChange={(e) => setText(e.target.value)}
