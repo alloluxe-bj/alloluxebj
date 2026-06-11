@@ -335,6 +335,11 @@ export type Database = {
           edited_at: string | null
           id: string
           kind: Database["public"]["Enums"]["message_kind"]
+          media_height: number | null
+          media_mime: string | null
+          media_thumb_url: string | null
+          media_url: string | null
+          media_width: number | null
           sender_id: string | null
           voice_duration_ms: number | null
           voice_url: string | null
@@ -348,6 +353,11 @@ export type Database = {
           edited_at?: string | null
           id?: string
           kind?: Database["public"]["Enums"]["message_kind"]
+          media_height?: number | null
+          media_mime?: string | null
+          media_thumb_url?: string | null
+          media_url?: string | null
+          media_width?: number | null
           sender_id?: string | null
           voice_duration_ms?: number | null
           voice_url?: string | null
@@ -361,6 +371,11 @@ export type Database = {
           edited_at?: string | null
           id?: string
           kind?: Database["public"]["Enums"]["message_kind"]
+          media_height?: number | null
+          media_mime?: string | null
+          media_thumb_url?: string | null
+          media_url?: string | null
+          media_width?: number | null
           sender_id?: string | null
           voice_duration_ms?: number | null
           voice_url?: string | null
@@ -633,7 +648,7 @@ export type Database = {
       call_kind: "audio" | "video"
       call_status: "ringing" | "active" | "ended" | "missed" | "declined"
       conversation_type: "direct" | "group"
-      message_kind: "text" | "voice" | "system" | "call"
+      message_kind: "text" | "voice" | "system" | "call" | "image" | "sticker"
       profile_status: "pending" | "approved" | "rejected"
       sale_status:
         | "programmee"
@@ -776,7 +791,7 @@ export const Constants = {
       call_kind: ["audio", "video"],
       call_status: ["ringing", "active", "ended", "missed", "declined"],
       conversation_type: ["direct", "group"],
-      message_kind: ["text", "voice", "system", "call"],
+      message_kind: ["text", "voice", "system", "call", "image", "sticker"],
       profile_status: ["pending", "approved", "rejected"],
       sale_status: [
         "programmee",
