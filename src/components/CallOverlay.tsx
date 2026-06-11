@@ -461,7 +461,7 @@ function useSpeakingDetector(stream: MediaStream | null | undefined) {
       data = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       src.connect(analyser);
       const tick = () => {
-        analyser!.getByteTimeDomainData(data);
+        analyser!.getByteTimeDomainData(data as Uint8Array<ArrayBuffer>);
         let sum = 0;
         for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
         const rms = Math.sqrt(sum / data.length);
