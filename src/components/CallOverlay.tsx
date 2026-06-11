@@ -634,6 +634,25 @@ function ParticipantCardWrapper({
 
 function RemoteAudio({ stream, volume }: { stream: MediaStream; volume: number }) {
   const ref = useRef<HTMLAudioElement>(null);
-  useEffect(() => { if (ref.current) { ref.current.srcObject = stream; ref.current.volume = volume; } }, [stream, volume]);
-  return <audio ref={ref} autoPlay />;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = stream;
+    el.volume = volume;
+    // Critical: explicitly call play() — Safari/Chrome on mobile won't autoplay
+    // media set via srcObject after element creation, even with the autoplay attr.
+    const tryPlay = () => {
+      const p = el.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => console.log("[call] remote audio playing, tracks=", stream.getAudioTracks().length))
+         .catch((err) => console.warn("[call] remote audio play() rejected", err?.message));
+      }
+    };
+    tryPlay();
+    // Re-try when new audio track arrives (Safari may not start until then)
+    const onAdd = () => tryPlay();
+    stream.addEventListener("addtrack", onAdd);
+    return () => { stream.removeEventListener("addtrack", onAdd); };
+  }, [stream, volume]);
+  return <audio ref={ref} autoPlay playsInline />;
 }
