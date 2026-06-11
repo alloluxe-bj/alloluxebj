@@ -372,7 +372,21 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
         </div>
         <div className="text-xs opacity-70 mt-1">{call.kind === "video" ? "Vidéo" : "Audio"}</div>
         {phase === "active" && (
-          <div className="text-2xl font-mono mt-3 tabular-nums">{fmt(duration)}</div>
+          <div className="text-2xl font-mono mt-3 tabular-nums flex items-center justify-center gap-3">
+            <span>{fmt(duration)}</span>
+            {netQuality && (
+              <span title={`RTT ${Math.round(netQuality.rttMs)}ms · perte ${netQuality.lossPct.toFixed(1)}%`}
+                    className="text-xs font-sans flex items-center gap-1 px-2 py-1 rounded-full bg-white/10">
+                <Wifi className="w-3 h-3" />
+                <span className={
+                  netQuality.score === "good" ? "text-emerald-300"
+                  : netQuality.score === "medium" ? "text-amber-300" : "text-red-400"
+                }>
+                  {netQuality.score === "good" ? "🟢" : netQuality.score === "medium" ? "🟡" : "🔴"}
+                </span>
+              </span>
+            )}
+          </div>
         )}
         {phase === "ringing" && (
           <div className="flex justify-center gap-1 mt-4">
