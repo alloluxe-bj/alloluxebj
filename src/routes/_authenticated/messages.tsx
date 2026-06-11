@@ -592,15 +592,49 @@ function ChatPanel({
             : null;
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm shadow ${mine ? "bg-primary text-primary-foreground rounded-br-md" : "bg-card border rounded-bl-md"}`}>
+              {m.kind === "sticker" && !m.deleted_at ? (
+                <div className="flex flex-col items-end">
+                  {senderName && <div className="text-[10px] font-semibold text-violet-600 mb-0.5 px-1">{senderName}</div>}
+                  {m.media_signed_url
+                    ? <StickerBubble src={m.media_signed_url} />
+                    : <span className="text-6xl leading-none p-1 select-none">{m.content}</span>}
+                  <div className="text-[10px] mt-0.5 text-muted-foreground flex items-center gap-2">
+                    <span>{new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                    {mine && <button onClick={() => delMut.mutate(m.id)}><Trash2 className="w-3 h-3" /></button>}
+                  </div>
+                </div>
+              ) : (
+              <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm shadow ${mine ? "bg-primary text-primary-foreground rounded-br-md" : "bg-card border rounded-bl-md"} ${m.kind === "image" ? "p-1" : ""}`}>
                 {senderName && (
-                  <div className="text-[10px] font-semibold text-violet-600 mb-0.5">{senderName}</div>
+                  <div className={`text-[10px] font-semibold mb-0.5 ${m.kind === "image" ? "px-2 pt-1" : ""} text-violet-600`}>{senderName}</div>
                 )}
                 {m.deleted_at ? (
                   <em className="opacity-70">Message supprimé</em>
                 ) : m.kind === "voice" ? (
-                  <audio controls src={m.voice_signed_url ?? ""} className="max-w-[220px]" />
+                  <VoicePlayer src={m.voice_signed_url ?? null} mine={mine} />
+                ) : m.kind === "image" ? (
+                  <ImageBubble src={m.media_signed_url ?? null} thumb={m.media_thumb_signed_url ?? null} />
                 ) : (
+                  <span className="whitespace-pre-wrap break-words">{m.content}</span>
+                )}
+                <div className={`text-[10px] mt-1 flex items-center gap-2 ${mine ? "text-primary-foreground/70" : "text-muted-foreground"} ${m.kind === "image" ? "px-2 pb-1" : ""}`}>
+                  <span>{new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                  {m.edited_at && <span>(modifié)</span>}
+                  {mine && !m.deleted_at && (
+                    <>
+                      {m.kind === "text" && (
+                        <button onClick={() => { setEditingId(m.id); setText(m.content ?? ""); }}>
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
+                      <button onClick={() => delMut.mutate(m.id)}><Trash2 className="w-3 h-3" /></button>
+                    </>
+                  )}
+                </div>
+              </div>
+              )}
+            </div>
+          );
                   <span className="whitespace-pre-wrap break-words">{m.content}</span>
                 )}
                 <div className={`text-[10px] mt-1 flex items-center gap-2 ${mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
