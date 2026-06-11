@@ -103,9 +103,21 @@ export async function createMesh(opts: {
   onRemoteUpdate: () => void;
 }): Promise<MeshHandle> {
   let facing: "user" | "environment" = "user";
+  // Quality audio constraints — essential for call clarity over mobile networks.
   const localStream = await navigator.mediaDevices.getUserMedia({
-    audio: true,
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+      channelCount: 1,
+      sampleRate: 48000,
+    } as MediaTrackConstraints,
     video: opts.withVideo ? { facingMode: facing } : false,
+  });
+  // Explicitly enable + log all tracks acquired
+  localStream.getTracks().forEach((t) => {
+    t.enabled = true;
+    logCall("local track acquired", t.kind, "enabled=", t.enabled, "label=", t.label);
   });
   const peers = new Map<string, { pc: RTCPeerConnection; stream: MediaStream }>();
 
