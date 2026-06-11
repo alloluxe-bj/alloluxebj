@@ -8,7 +8,7 @@ import { notify, requestNotificationPermission } from "@/lib/notify";
 import { enablePush } from "@/lib/push-client";
 import {
   LayoutDashboard, ShoppingBag, Truck, Wallet, History, LogOut, Trash2,
-  PiggyBank, UserCog, Trophy, Store,
+  PiggyBank, UserCog, Trophy, Store, MessageCircle,
 } from "lucide-react";
 import { useEffect } from "react";
 
