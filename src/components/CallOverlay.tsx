@@ -9,10 +9,24 @@ import { createMesh, type MeshHandle, type SignalPayload } from "@/lib/webrtc-cl
 import { Button } from "@/components/ui/button";
 import {
   Phone, PhoneOff, Video, VideoOff, Mic, MicOff, Volume2, VolumeX,
-  Users, UserPlus, Circle, StopCircle, X, SwitchCamera, MonitorUp, MonitorOff,
+  Users, UserPlus, Circle, StopCircle, X, SwitchCamera, MonitorUp, MonitorOff, Wifi,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startRingtone, stopRingtone } from "@/lib/ringtone";
+
+// Module-level singleton: unlocked once on first user gesture, reused for the whole tab session.
+// Prevents Safari/Chrome mobile from silently blocking subsequent audio elements.
+let _audioCtx: AudioContext | null = null;
+function primeAudio() {
+  try {
+    if (!_audioCtx) _audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    if (_audioCtx.state === "suspended") _audioCtx.resume().catch(() => {});
+    // Play a 1-sample silent buffer to fully unlock the audio pipeline on iOS.
+    const buf = _audioCtx.createBuffer(1, 1, 22050);
+    const src = _audioCtx.createBufferSource();
+    src.buffer = buf; src.connect(_audioCtx.destination); src.start(0);
+  } catch (e) { console.warn("[call] primeAudio failed", e); }
+}
 
 export type ActiveCall = {
   role: "caller" | "callee";
