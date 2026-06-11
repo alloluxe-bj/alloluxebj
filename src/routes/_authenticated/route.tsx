@@ -6,6 +6,7 @@ import { getMe } from "@/lib/auth.functions";
 import { activateScheduled } from "@/lib/sales.functions";
 import { notify, requestNotificationPermission } from "@/lib/notify";
 import { enablePush } from "@/lib/push-client";
+import { GlobalCallProvider } from "@/components/GlobalCallProvider";
 import {
   LayoutDashboard, ShoppingBag, Truck, Wallet, History, LogOut, Trash2,
   PiggyBank, UserCog, Trophy, Store, MessageCircle,
@@ -182,6 +183,8 @@ function AuthLayout() {
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5">
         <Outlet />
       </main>
+
+      <GlobalCallProvider userId={me?.userId} />
 
       <nav className="fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur border-t z-30 shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
         <div className="max-w-3xl mx-auto grid"
