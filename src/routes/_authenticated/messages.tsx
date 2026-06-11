@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startOutgoingCall } from "@/components/GlobalCallProvider";
+import { formatLastSeen as formatLastSeenInline } from "@/components/Presence";
 
 export const Route = createFileRoute("/_authenticated/messages")({
   ssr: false,
