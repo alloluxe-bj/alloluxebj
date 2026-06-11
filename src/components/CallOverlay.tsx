@@ -288,15 +288,10 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
     }
   }
   async function toggleSpeaker() {
-    const next = !speaker; setSpeaker(next);
-    const el = remoteAudioRef.current;
-    if (!el) return;
-    el.volume = next ? 1 : 0.3;
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const out = devices.find((d) => d.kind === "audiooutput" && (next ? /speaker|haut/i.test(d.label) : /earpiece|écouteur/i.test(d.label)));
-      if (out && (el as any).setSinkId) await (el as any).setSinkId(out.deviceId);
-    } catch {}
+    // The volume prop on each <RemoteAudio> reacts to `speaker` state below.
+    // setSinkId() output-device selection requires explicit user permission and is
+    // unreliable on mobile — we rely on volume toggle which works everywhere.
+    setSpeaker((s) => !s);
   }
 
   function toggleRecord() {
