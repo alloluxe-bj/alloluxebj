@@ -113,6 +113,26 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
     return () => stopRingtone();
   }, [phase, call.role]);
 
+  // Caller arrives here from a click handler — unlock audio immediately.
+  useEffect(() => { if (call.role === "caller") primeAudio(); }, [call.role]);
+
+  // Network quality probe (polls every 3s once active).
+  const [netQuality, setNetQuality] = useState<{ score: "good" | "medium" | "poor"; rttMs: number; lossPct: number } | null>(null);
+  useEffect(() => {
+    if (phase !== "active") return;
+    let stop = false;
+    const tick = async () => {
+      if (stop) return;
+      const m = meshRef.current;
+      if (m && m.peers.size > 0) {
+        try { const q = await m.getNetworkQuality(); setNetQuality({ score: q.score, rttMs: q.rttMs, lossPct: q.lossPct }); } catch {}
+      }
+    };
+    tick();
+    const id = setInterval(tick, 3000);
+    return () => { stop = true; clearInterval(id); };
+  }, [phase]);
+
   // Caller: create the call row on mount
   useEffect(() => {
     if (call.role !== "caller" || callId) return;
