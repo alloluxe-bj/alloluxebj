@@ -7,6 +7,7 @@ import { activateScheduled } from "@/lib/sales.functions";
 import { notify, requestNotificationPermission } from "@/lib/notify";
 import { enablePush } from "@/lib/push-client";
 import { GlobalCallProvider } from "@/components/GlobalCallProvider";
+import { PresenceHeartbeat } from "@/components/Presence";
 import {
   LayoutDashboard, ShoppingBag, Truck, Wallet, History, LogOut, Trash2,
   PiggyBank, UserCog, Trophy, Store, MessageCircle,
