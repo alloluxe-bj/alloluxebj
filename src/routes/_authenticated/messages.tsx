@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   listConversations, openDirectConversation, listContacts,
   listMessages, sendMessage, editMessage, deleteMessage, markRead,
-  getVoiceUploadUrl,
+  getVoiceUploadUrl, hideConversation,
 } from "@/lib/messaging.functions";
 import { getMe } from "@/lib/auth.functions";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   Send, Mic, Square, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X, Play, Pause,
-  Users, PhoneMissed, PhoneCall,
+  Users, PhoneMissed, PhoneCall, PhoneIncoming, PhoneOutgoing,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startOutgoingCall } from "@/components/GlobalCallProvider";
