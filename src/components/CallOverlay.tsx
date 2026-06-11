@@ -78,6 +78,7 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
   const [contacts, setContacts] = useState<any[]>([]);
   const [recording, setRecording] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
   const startedAtRef = useRef<number | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const recChunksRef = useRef<Blob[]>([]);
@@ -347,39 +348,22 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
 
       {/* Streams */}
       <div className="flex-1 overflow-auto p-3">
-        {call.kind === "video" && phase === "active" ? (
-          <div className={`grid gap-2 ${remoteJoined.length <= 1 ? "grid-cols-1" : remoteJoined.length <= 4 ? "grid-cols-2" : "grid-cols-3"}`}>
-            {remoteJoined.map((p) => (
-              <RemoteTile key={p.user_id} userId={p.user_id} name={p.name} mesh={meshRef.current} />
-            ))}
-            <div className="relative bg-black rounded-lg overflow-hidden aspect-video">
-              <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-              <div className="absolute bottom-1 left-1 text-[10px] bg-black/50 px-1.5 py-0.5 rounded">Moi</div>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center h-full gap-4">
-            {isGroup ? (
-              <div className="flex flex-wrap justify-center gap-3 max-w-md">
-                {joined.map((p) => (
-                  <div key={p.user_id} className="flex flex-col items-center">
-                    <div className="w-16 h-16 rounded-full bg-white/10 flex items-center justify-center text-2xl font-bold">
-                      {(p.name ?? "?").charAt(0).toUpperCase()}
-                    </div>
-                    <div className="text-xs mt-1 max-w-[80px] truncate">{p.user_id === me?.userId ? "Moi" : p.name}</div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="w-32 h-32 rounded-full bg-white/10 flex items-center justify-center text-5xl font-bold">
-                {(call.peerName ?? "?").charAt(0).toUpperCase()}
-              </div>
-            )}
-            {phase === "active" && joined.length < participants.length && (
-              <div className="text-xs opacity-60">
-                En attente : {participants.filter((p) => p.status === "invited").map((p) => p.name).join(", ")}
-              </div>
-            )}
+        <ParticipantGrid
+          participants={participants}
+          joined={joined}
+          me={me}
+          mesh={meshRef.current}
+          kind={call.kind}
+          phase={phase}
+          videoOff={videoOff}
+          muted={muted}
+          localVideoRef={localVideoRef}
+          focusedId={focusedId}
+          onFocus={(id) => setFocusedId((cur) => cur === id ? null : id)}
+        />
+        {phase === "active" && joined.length < participants.length && (
+          <div className="text-center text-xs opacity-60 mt-3">
+            En attente : {participants.filter((p) => p.status === "invited").map((p) => p.name).join(", ")}
           </div>
         )}
       </div>
@@ -460,17 +444,188 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
   );
 }
 
-function RemoteTile({ userId, name, mesh }: { userId: string; name: string; mesh: MeshHandle | null }) {
-  const ref = useRef<HTMLVideoElement>(null);
+/** Cleanly attach a MediaStream to an audio element + monitor RMS to flag "speaking". */
+function useSpeakingDetector(stream: MediaStream | null | undefined) {
+  const [speaking, setSpeaking] = useState(false);
   useEffect(() => {
-    if (!mesh || !ref.current) return;
-    const s = mesh.getRemoteStream(userId);
-    if (s) ref.current.srcObject = s;
-  });
+    if (!stream || stream.getAudioTracks().length === 0) return;
+    let raf = 0;
+    let ctx: AudioContext | null = null;
+    let analyser: AnalyserNode | null = null;
+    let data: Uint8Array;
+    try {
+      ctx = new AudioContext();
+      const src = ctx.createMediaStreamSource(stream);
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      data = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      src.connect(analyser);
+      const tick = () => {
+        analyser!.getByteTimeDomainData(data as Uint8Array<ArrayBuffer>);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
+        const rms = Math.sqrt(sum / data.length);
+        setSpeaking(rms > 0.05);
+        raf = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch {}
+    return () => { cancelAnimationFrame(raf); try { ctx?.close(); } catch {} };
+  }, [stream]);
+  return speaking;
+}
+
+function roleTone(role?: string) {
+  switch (role) {
+    case "admin": return "bg-primary/20 text-primary border-primary/40";
+    case "assistant": return "bg-blue-500/20 text-blue-200 border-blue-400/40";
+    case "delivery": return "bg-amber-500/20 text-amber-200 border-amber-400/40";
+    case "supplier": return "bg-emerald-500/20 text-emerald-200 border-emerald-400/40";
+    default: return "bg-white/10 text-white/80 border-white/20";
+  }
+}
+
+function ParticipantCard({
+  name, role, isMe, stream, videoEnabled, muted, speaking, focused, onClick,
+}: {
+  name: string; role?: string; isMe?: boolean;
+  stream: MediaStream | null | undefined;
+  videoEnabled: boolean; muted?: boolean; speaking: boolean;
+  focused?: boolean; onClick?: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (videoRef.current && stream) videoRef.current.srcObject = stream;
+  }, [stream, videoEnabled]);
+  const initials = (name ?? "?").split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
   return (
-    <div className="relative bg-black rounded-lg overflow-hidden aspect-video">
-      <video ref={ref} autoPlay playsInline className="w-full h-full object-cover" />
-      <div className="absolute bottom-1 left-1 text-[10px] bg-black/50 px-1.5 py-0.5 rounded">{name}</div>
+    <button
+      onClick={onClick}
+      className={`group relative aspect-square sm:aspect-video bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl overflow-hidden border-2 shadow-xl transition-all duration-300 text-left
+        ${speaking ? "border-emerald-400 ring-4 ring-emerald-400/30 scale-[1.02]" : "border-white/10"}
+        ${focused ? "ring-4 ring-primary/60" : ""}`}
+      style={{ animation: speaking ? "pulse 1.4s ease-in-out infinite" : undefined }}
+    >
+      {videoEnabled && stream && stream.getVideoTracks().some((t) => t.enabled) ? (
+        <video ref={videoRef} autoPlay playsInline muted={isMe} className="w-full h-full object-cover" />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center text-3xl font-bold shadow-2xl ${speaking ? "bg-emerald-500/30" : "bg-white/10"} backdrop-blur`}>
+            {initials}
+          </div>
+        </div>
+      )}
+      {/* Speaking pulse ring */}
+      {speaking && (
+        <span className="absolute inset-0 rounded-2xl ring-2 ring-emerald-400/60 animate-ping pointer-events-none" />
+      )}
+      {/* Footer overlay */}
+      <div className="absolute bottom-0 left-0 right-0 p-2 bg-gradient-to-t from-black/80 to-transparent flex items-end justify-between">
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-white truncate">{isMe ? "Moi" : name}</div>
+          {role && (
+            <span className={`inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded-full border ${roleTone(role)}`}>
+              {role === "admin" ? "Admin" : role === "assistant" ? "Assistant" : role === "supplier" ? "Fournisseur" : "Livreur"}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          {muted && <span className="bg-red-500/90 text-white p-1 rounded-full"><MicOff className="w-3 h-3" /></span>}
+          {!videoEnabled && <span className="bg-slate-700/90 text-white p-1 rounded-full"><VideoOff className="w-3 h-3" /></span>}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function ParticipantGrid({
+  participants, joined, me, mesh, kind, phase, videoOff, muted, localVideoRef, focusedId, onFocus,
+}: {
+  participants: any[]; joined: any[]; me: any; mesh: MeshHandle | null;
+  kind: "audio" | "video"; phase: "ringing" | "active" | "ended";
+  videoOff: boolean; muted: boolean;
+  localVideoRef: React.RefObject<HTMLVideoElement | null>;
+  focusedId: string | null; onFocus: (id: string) => void;
+}) {
+  // Build a unified card list: me first + each remote joined participant.
+  const remoteJoined = joined.filter((p) => p.user_id !== me?.userId);
+  const cards: Array<{ id: string; name: string; isMe: boolean; muted?: boolean }> = [
+    { id: me?.userId ?? "me", name: "Moi", isMe: true, muted },
+    ...remoteJoined.map((p) => ({ id: p.user_id, name: p.name, isMe: false })),
+  ];
+  const n = cards.length;
+  const gridCols = n <= 1 ? "grid-cols-1"
+    : n === 2 ? "grid-cols-1 sm:grid-cols-2"
+    : n <= 4 ? "grid-cols-2"
+    : "grid-cols-2 sm:grid-cols-3";
+
+  if (phase !== "active") {
+    // Pre-call: simple centered avatars
+    return (
+      <div className="flex flex-col items-center justify-center h-full gap-4">
+        <div className="flex flex-wrap justify-center gap-4">
+          {(participants.length ? participants : cards).map((p: any) => {
+            const name = p.name ?? "Moi";
+            return (
+              <div key={p.id ?? p.user_id} className="flex flex-col items-center animate-pulse">
+                <div className="w-20 h-20 rounded-full bg-white/10 flex items-center justify-center text-2xl font-bold backdrop-blur">
+                  {(name ?? "?").charAt(0).toUpperCase()}
+                </div>
+                <div className="text-xs mt-2 max-w-[100px] truncate">{name}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={`grid gap-3 ${gridCols} max-w-5xl mx-auto`}>
+      {cards.map((c) => (
+        <ParticipantCardWrapper
+          key={c.id}
+          card={c}
+          mesh={mesh}
+          kind={kind}
+          videoOff={videoOff}
+          localVideoRef={localVideoRef}
+          focused={focusedId === c.id}
+          onClick={() => onFocus(c.id)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ParticipantCardWrapper({
+  card, mesh, kind, videoOff, localVideoRef, focused, onClick,
+}: {
+  card: { id: string; name: string; isMe: boolean; muted?: boolean };
+  mesh: MeshHandle | null;
+  kind: "audio" | "video";
+  videoOff: boolean;
+  localVideoRef: React.RefObject<HTMLVideoElement | null>;
+  focused: boolean; onClick: () => void;
+}) {
+  const stream = card.isMe ? (mesh?.localStream ?? null) : (mesh?.getRemoteStream(card.id) ?? null);
+  const speaking = useSpeakingDetector(stream);
+  const videoEnabled = kind === "video" && (!card.isMe || !videoOff);
+  return (
+    <div className="contents">
+      {/* If me, also wire local <video> ref for the existing autoplay logic */}
+      {card.isMe && (
+        <video ref={localVideoRef} autoPlay playsInline muted className="hidden" />
+      )}
+      <ParticipantCard
+        name={card.name}
+        isMe={card.isMe}
+        stream={stream}
+        videoEnabled={videoEnabled}
+        muted={card.muted}
+        speaking={speaking}
+        focused={focused}
+        onClick={onClick}
+      />
     </div>
   );
 }

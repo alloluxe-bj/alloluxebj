@@ -134,6 +134,100 @@ export const openDirectConversation = createServerFn({ method: "POST" })
   });
 
 /**
+ * Create a group conversation with N participants (creator included).
+ * Optional title. Returns conversation id.
+ */
+export const openGroupConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({
+    memberIds: z.array(z.string().uuid()).min(2).max(50),
+    title: z.string().max(80).optional(),
+  }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const members = Array.from(new Set([userId, ...data.memberIds]));
+    const { data: conv, error } = await supabaseAdmin
+      .from("conversations").insert({ type: "group" as any, title: data.title ?? null, created_by: userId })
+      .select("id").single();
+    if (error) throw new Error(error.message);
+    await supabaseAdmin.from("conversation_participants").insert(
+      members.map((u) => ({ conversation_id: conv.id, user_id: u }))
+    );
+    return { id: conv.id };
+  });
+
+/** Add member to a group conversation. Only the creator or admin can add. */
+export const addConversationMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({
+    conversationId: z.string().uuid(),
+    userId: z.string().uuid(),
+  }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const { data: conv } = await (supabase as any).from("conversations")
+      .select("created_by,type").eq("id", data.conversationId).maybeSingle();
+    if (!conv) throw new Error("Conversation introuvable");
+    if (conv.type !== "group") throw new Error("Pas un groupe");
+    const isAdmin = await (async () => {
+      const { data } = await (supabase as any).rpc("has_role", { _user_id: userId, _role: "admin" });
+      return !!data;
+    })();
+    if (conv.created_by !== userId && !isAdmin) throw new Error("Action réservée au créateur");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("conversation_participants")
+      .upsert({ conversation_id: data.conversationId, user_id: data.userId }, { onConflict: "conversation_id,user_id" });
+    return { ok: true };
+  });
+
+/** Remove a participant. Creator/admin can remove anyone; users can remove themselves. */
+export const removeConversationMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({
+    conversationId: z.string().uuid(),
+    userId: z.string().uuid(),
+  }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const { data: conv } = await (supabase as any).from("conversations")
+      .select("created_by,type").eq("id", data.conversationId).maybeSingle();
+    if (!conv) throw new Error("Conversation introuvable");
+    const isAdmin = await (async () => {
+      const { data } = await (supabase as any).rpc("has_role", { _user_id: userId, _role: "admin" });
+      return !!data;
+    })();
+    const isSelf = data.userId === userId;
+    if (!isSelf && conv.created_by !== userId && !isAdmin) throw new Error("Action réservée au créateur");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("conversation_participants")
+      .delete().eq("conversation_id", data.conversationId).eq("user_id", data.userId);
+    return { ok: true };
+  });
+
+/** Rename a group conversation (creator/admin only). */
+export const renameConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({
+    conversationId: z.string().uuid(),
+    title: z.string().max(80),
+  }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const { data: conv } = await (supabase as any).from("conversations")
+      .select("created_by,type").eq("id", data.conversationId).maybeSingle();
+    if (!conv) throw new Error("Conversation introuvable");
+    const isAdmin = await (async () => {
+      const { data } = await (supabase as any).rpc("has_role", { _user_id: userId, _role: "admin" });
+      return !!data;
+    })();
+    if (conv.created_by !== userId && !isAdmin) throw new Error("Action réservée au créateur");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("conversations").update({ title: data.title }).eq("id", data.conversationId);
+    return { ok: true };
+  });
+
+/**
  * Soft-remove a conversation from MY list only. Other participants still see it.
  * Cleared automatically when a new message is inserted (DB trigger).
  */

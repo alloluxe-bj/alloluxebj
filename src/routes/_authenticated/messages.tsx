@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  listConversations, openDirectConversation, listContacts,
+  listConversations, openDirectConversation, openGroupConversation, listContacts,
   listMessages, sendMessage, editMessage, deleteMessage, markRead,
   getVoiceUploadUrl, hideConversation,
 } from "@/lib/messaging.functions";
@@ -47,6 +47,7 @@ function MessagesPage() {
   const listConvFn = useServerFn(listConversations);
   const contactsFn = useServerFn(listContacts);
   const openDirectFn = useServerFn(openDirectConversation);
+  const openGroupFn = useServerFn(openGroupConversation);
 
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => meFn() });
   const { data: convs = [] } = useQuery({
@@ -60,6 +61,9 @@ function MessagesPage() {
   const [showContacts, setShowContacts] = useState(false);
   const [groupMode, setGroupMode] = useState(false);
   const [groupSel, setGroupSel] = useState<Set<string>>(new Set());
+  const [contactsMode, setContactsMode] = useState<"direct" | "group">("direct");
+  const [groupPick, setGroupPick] = useState<Set<string>>(new Set());
+  const [groupTitle, setGroupTitle] = useState("");
 
   useEffect(() => {
     if (!me?.userId) return;
@@ -92,6 +96,19 @@ function MessagesPage() {
     mutationFn: (id: string) => hideConvFn({ data: { conversationId: id } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["conversations"] }),
   });
+  const createGroup = useMutation({
+    mutationFn: () => openGroupFn({ data: { memberIds: Array.from(groupPick), title: groupTitle.trim() || undefined } }),
+    onSuccess: (res) => {
+      setShowContacts(false); setGroupPick(new Set()); setGroupTitle(""); setContactsMode("direct");
+      setActiveConvId(res.id);
+      qc.invalidateQueries({ queryKey: ["conversations"] });
+    },
+  });
+  function toggleGroupPickContact(id: string) {
+    const s = new Set(groupPick);
+    s.has(id) ? s.delete(id) : s.add(id);
+    setGroupPick(s);
+  }
 
   const activeConv = convs.find((c: any) => c.id === activeConvId);
 
@@ -141,8 +158,14 @@ function MessagesPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-medium truncate">{c.title}</span>
-                        {c.otherRole && (
+                        <span className="font-medium truncate">
+                          {c.type === "group" ? (c.title || `Groupe (${c.members?.length ?? 0})`) : c.title}
+                        </span>
+                        {c.type === "group" ? (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-700 flex items-center gap-1">
+                            <Users className="w-3 h-3" /> {c.members?.length ?? 0}
+                          </span>
+                        ) : c.otherRole && (
                           <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.otherRole)}`}>
                             {roleLabel(c.otherRole)}
                           </span>
@@ -186,6 +209,19 @@ function MessagesPage() {
           onStartGroupCall={startGroupCall}
           onBack={() => { setActiveConvId(null); setGroupMode(false); setGroupSel(new Set()); }}
           onCall={(kind: "audio" | "video") => {
+            if (!activeConv) return;
+            if (activeConv.type === "group") {
+              const ids = (activeConv.members ?? []).map((m: any) => m.id).filter((id: string) => id !== me?.userId);
+              if (ids.length === 0) return;
+              startOutgoingCall({
+                role: "caller",
+                conversationId: activeConv.id,
+                inviteeIds: ids,
+                peerName: activeConv.title || `Groupe (${ids.length + 1})`,
+                kind,
+              });
+              return;
+            }
             if (!activeConv?.otherId) return;
             startOutgoingCall({
               role: "caller",
@@ -200,21 +236,59 @@ function MessagesPage() {
 
       {showContacts && (
         <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setShowContacts(false)}>
-          <div className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[80vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[85vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold">Démarrer une conversation</h2>
+              <h2 className="font-semibold">Nouvelle conversation</h2>
               <button onClick={() => setShowContacts(false)}><X className="w-5 h-5" /></button>
             </div>
-            <div className="space-y-1">
-              {contacts.map((c: any) => (
-                <button key={c.id} onClick={() => openWith.mutate(c.id)}
-                  className="w-full flex items-center justify-between p-3 rounded-lg hover:bg-accent text-left">
-                  <span>{c.name}</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.role)}`}>{roleLabel(c.role)}</span>
-                </button>
-              ))}
-              {contacts.length === 0 && <div className="text-sm text-muted-foreground text-center py-6">Aucun contact disponible.</div>}
+            <div className="flex gap-1 p-1 bg-muted rounded-lg mb-3">
+              <button onClick={() => setContactsMode("direct")}
+                className={`flex-1 text-sm py-1.5 rounded-md ${contactsMode === "direct" ? "bg-background shadow-sm font-medium" : "text-muted-foreground"}`}>
+                Direct
+              </button>
+              <button onClick={() => setContactsMode("group")}
+                className={`flex-1 text-sm py-1.5 rounded-md flex items-center justify-center gap-1 ${contactsMode === "group" ? "bg-background shadow-sm font-medium" : "text-muted-foreground"}`}>
+                <Users className="w-3.5 h-3.5" /> Groupe
+              </button>
             </div>
+            {contactsMode === "direct" ? (
+              <div className="space-y-1">
+                {contacts.map((c: any) => (
+                  <button key={c.id} onClick={() => openWith.mutate(c.id)}
+                    className="w-full flex items-center justify-between p-3 rounded-lg hover:bg-accent text-left">
+                    <span>{c.name}</span>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.role)}`}>{roleLabel(c.role)}</span>
+                  </button>
+                ))}
+                {contacts.length === 0 && <div className="text-sm text-muted-foreground text-center py-6">Aucun contact disponible.</div>}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <Input placeholder="Nom du groupe (optionnel)" value={groupTitle} onChange={(e) => setGroupTitle(e.target.value)} />
+                <div className="text-xs text-muted-foreground">Participants sélectionnés : {groupPick.size}</div>
+                <div className="space-y-1 max-h-[40vh] overflow-auto">
+                  {contacts.map((c: any) => {
+                    const picked = groupPick.has(c.id);
+                    return (
+                      <button key={c.id} onClick={() => toggleGroupPickContact(c.id)}
+                        className={`w-full flex items-center justify-between p-3 rounded-lg text-left border ${picked ? "bg-primary/10 border-primary/40" : "border-transparent hover:bg-accent"}`}>
+                        <span className="flex items-center gap-2">
+                          <span className={`w-4 h-4 rounded border flex items-center justify-center text-[10px] ${picked ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground/40"}`}>
+                            {picked ? "✓" : ""}
+                          </span>
+                          {c.name}
+                        </span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.role)}`}>{roleLabel(c.role)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <Button className="w-full" disabled={groupPick.size < 2 || createGroup.isPending} onClick={() => createGroup.mutate()}>
+                  Créer le groupe ({groupPick.size + 1} membres)
+                </Button>
+                <div className="text-[11px] text-muted-foreground text-center">Minimum 2 autres participants requis.</div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -330,16 +404,24 @@ function ChatPanel({
             {(conv.title ?? "?").charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0">
-            <div className="font-semibold truncate">{conv.title}</div>
-            <div className="text-[11px] text-muted-foreground">{roleLabel(conv.otherRole)}</div>
+            <div className="font-semibold truncate">
+              {conv.type === "group" ? (conv.title || `Groupe (${conv.members?.length ?? 0})`) : conv.title}
+            </div>
+            <div className="text-[11px] text-muted-foreground truncate">
+              {conv.type === "group"
+                ? (conv.members ?? []).map((m: any) => m.name).join(", ")
+                : roleLabel(conv.otherRole)}
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-1">
           <Button size="icon" variant="ghost" onClick={() => onCall("audio")} title="Appel audio"><Phone className="w-5 h-5" /></Button>
           <Button size="icon" variant="ghost" onClick={() => onCall("video")} title="Appel vidéo"><Video className="w-5 h-5" /></Button>
-          <Button size="icon" variant={groupMode ? "default" : "ghost"} onClick={onToggleGroupMode} title="Appel de groupe">
-            <Users className="w-5 h-5" />
-          </Button>
+          {conv.type !== "group" && (
+            <Button size="icon" variant={groupMode ? "default" : "ghost"} onClick={onToggleGroupMode} title="Appel multi-participants">
+              <Users className="w-5 h-5" />
+            </Button>
+          )}
         </div>
       </div>
 
@@ -404,9 +486,16 @@ function ChatPanel({
             );
           }
           const mine = m.sender_id === me?.userId;
+          const isGroup = conv.type === "group";
+          const senderName = isGroup && !mine
+            ? (conv.members?.find((mm: any) => mm.id === m.sender_id)?.name ?? "Inconnu")
+            : null;
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
               <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm shadow ${mine ? "bg-primary text-primary-foreground rounded-br-md" : "bg-card border rounded-bl-md"}`}>
+                {senderName && (
+                  <div className="text-[10px] font-semibold text-violet-600 mb-0.5">{senderName}</div>
+                )}
                 {m.deleted_at ? (
                   <em className="opacity-70">Message supprimé</em>
                 ) : m.kind === "voice" ? (
