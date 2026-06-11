@@ -84,7 +84,13 @@ function MessagesPage() {
       setShowContacts(false);
       setActiveConvId(res.id);
       qc.invalidateQueries({ queryKey: ["conversations"] });
+      qc.invalidateQueries({ queryKey: ["messages", res.id] });
     },
+  });
+  const hideConvFn = useServerFn(hideConversation);
+  const hideMut = useMutation({
+    mutationFn: (id: string) => hideConvFn({ data: { conversationId: id } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["conversations"] }),
   });
 
   const activeConv = convs.find((c: any) => c.id === activeConvId);
