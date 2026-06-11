@@ -9,10 +9,24 @@ import { createMesh, type MeshHandle, type SignalPayload } from "@/lib/webrtc-cl
 import { Button } from "@/components/ui/button";
 import {
   Phone, PhoneOff, Video, VideoOff, Mic, MicOff, Volume2, VolumeX,
-  Users, UserPlus, Circle, StopCircle, X, SwitchCamera, MonitorUp, MonitorOff,
+  Users, UserPlus, Circle, StopCircle, X, SwitchCamera, MonitorUp, MonitorOff, Wifi,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startRingtone, stopRingtone } from "@/lib/ringtone";
+
+// Module-level singleton: unlocked once on first user gesture, reused for the whole tab session.
+// Prevents Safari/Chrome mobile from silently blocking subsequent audio elements.
+let _audioCtx: AudioContext | null = null;
+function primeAudio() {
+  try {
+    if (!_audioCtx) _audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    if (_audioCtx.state === "suspended") _audioCtx.resume().catch(() => {});
+    // Play a 1-sample silent buffer to fully unlock the audio pipeline on iOS.
+    const buf = _audioCtx.createBuffer(1, 1, 22050);
+    const src = _audioCtx.createBufferSource();
+    src.buffer = buf; src.connect(_audioCtx.destination); src.start(0);
+  } catch (e) { console.warn("[call] primeAudio failed", e); }
+}
 
 export type ActiveCall = {
   role: "caller" | "callee";
@@ -90,7 +104,10 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
   const refresh = () => force((n) => n + 1);
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
+  // Kept for backward-compat; no longer attached to a DOM element.
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
+  // When play() is blocked by autoplay policy, we surface a "tap to enable" banner.
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   // Ringtone
   useEffect(() => {
@@ -98,6 +115,26 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
     else stopRingtone();
     return () => stopRingtone();
   }, [phase, call.role]);
+
+  // Caller arrives here from a click handler — unlock audio immediately.
+  useEffect(() => { if (call.role === "caller") primeAudio(); }, [call.role]);
+
+  // Network quality probe (polls every 3s once active).
+  const [netQuality, setNetQuality] = useState<{ score: "good" | "medium" | "poor"; rttMs: number; lossPct: number } | null>(null);
+  useEffect(() => {
+    if (phase !== "active") return;
+    let stop = false;
+    const tick = async () => {
+      if (stop) return;
+      const m = meshRef.current;
+      if (m && m.peers.size > 0) {
+        try { const q = await m.getNetworkQuality(); setNetQuality({ score: q.score, rttMs: q.rttMs, lossPct: q.lossPct }); } catch {}
+      }
+    };
+    tick();
+    const id = setInterval(tick, 3000);
+    return () => { stop = true; clearInterval(id); };
+  }, [phase]);
 
   // Caller: create the call row on mount
   useEffect(() => {
@@ -224,6 +261,7 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
 
   async function accept() {
     if (!callId) return;
+    primeAudio(); // critical: unlock playback inside the user gesture
     await partFn({ data: { callId, status: "joined" } });
     setPhase("active");
   }
@@ -253,15 +291,10 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
     }
   }
   async function toggleSpeaker() {
-    const next = !speaker; setSpeaker(next);
-    const el = remoteAudioRef.current;
-    if (!el) return;
-    el.volume = next ? 1 : 0.3;
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const out = devices.find((d) => d.kind === "audiooutput" && (next ? /speaker|haut/i.test(d.label) : /earpiece|écouteur/i.test(d.label)));
-      if (out && (el as any).setSinkId) await (el as any).setSinkId(out.deviceId);
-    } catch {}
+    // The volume prop on each <RemoteAudio> reacts to `speaker` state below.
+    // setSinkId() output-device selection requires explicit user permission and is
+    // unreliable on mobile — we rely on volume toggle which works everywhere.
+    setSpeaker((s) => !s);
   }
 
   function toggleRecord() {
@@ -337,7 +370,21 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
         </div>
         <div className="text-xs opacity-70 mt-1">{call.kind === "video" ? "Vidéo" : "Audio"}</div>
         {phase === "active" && (
-          <div className="text-2xl font-mono mt-3 tabular-nums">{fmt(duration)}</div>
+          <div className="text-2xl font-mono mt-3 tabular-nums flex items-center justify-center gap-3">
+            <span>{fmt(duration)}</span>
+            {netQuality && (
+              <span title={`RTT ${Math.round(netQuality.rttMs)}ms · perte ${netQuality.lossPct.toFixed(1)}%`}
+                    className="text-xs font-sans flex items-center gap-1 px-2 py-1 rounded-full bg-white/10">
+                <Wifi className="w-3 h-3" />
+                <span className={
+                  netQuality.score === "good" ? "text-emerald-300"
+                  : netQuality.score === "medium" ? "text-amber-300" : "text-red-400"
+                }>
+                  {netQuality.score === "good" ? "🟢" : netQuality.score === "medium" ? "🟡" : "🔴"}
+                </span>
+              </span>
+            )}
+          </div>
         )}
         {phase === "ringing" && (
           <div className="flex justify-center gap-1 mt-4">
@@ -370,11 +417,20 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
         )}
       </div>
 
-      <audio ref={remoteAudioRef} autoPlay />
+      {/* (No global <audio> sink — per-peer RemoteAudio elements handle playback below.) */}
       {/* Hidden audio sinks attaching remote streams (always-on) */}
       {phase === "active" && Array.from(meshRef.current?.peers.entries() ?? []).map(([id, p]) => (
-        <RemoteAudio key={id} stream={p.stream} volume={speaker ? 1 : 0.3} />
+        <RemoteAudio key={id} stream={p.stream} volume={speaker ? 1 : 0.3} onBlocked={setAudioBlocked} />
       ))}
+
+      {/* Autoplay-blocked fallback — appears when browser refuses to play remote audio. */}
+      {audioBlocked && phase === "active" && (
+        <button
+          onClick={() => { primeAudio(); setAudioBlocked(false); }}
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[70] bg-yellow-400 text-black px-4 py-2 rounded-full font-semibold shadow-2xl animate-pulse">
+          🔊 Touchez ici pour activer le son
+        </button>
+      )}
 
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-center gap-3 px-4 pb-8 pt-4 bg-black/40">
@@ -632,27 +688,61 @@ function ParticipantCardWrapper({
   );
 }
 
-function RemoteAudio({ stream, volume }: { stream: MediaStream; volume: number }) {
+function RemoteAudio({
+  stream, volume, onBlocked,
+}: {
+  stream: MediaStream;
+  volume: number;
+  onBlocked?: (blocked: boolean) => void;
+}) {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // Attach stream + force unmuted (autoplay policy treats muted media differently).
     el.srcObject = stream;
     el.volume = volume;
-    // Critical: explicitly call play() — Safari/Chrome on mobile won't autoplay
-    // media set via srcObject after element creation, even with the autoplay attr.
+    el.muted = false;
+    (el as any).playsInline = true;
+
+    let cancelled = false;
+    let attempts = 0;
     const tryPlay = () => {
+      if (cancelled) return;
       const p = el.play();
       if (p && typeof p.then === "function") {
-        p.then(() => console.log("[call] remote audio playing, tracks=", stream.getAudioTracks().length))
-         .catch((err) => console.warn("[call] remote audio play() rejected", err?.message));
+        p.then(() => {
+          attempts = 0;
+          onBlocked?.(false);
+          console.log("[call] remote audio playing, tracks=", stream.getAudioTracks().length,
+            "track-enabled=", stream.getAudioTracks().map((t) => t.enabled));
+        }).catch((err) => {
+          console.warn("[call] remote audio play() rejected", err?.name, err?.message);
+          // Retry a few times — Safari sometimes needs a tick after srcObject set.
+          if (attempts++ < 4) setTimeout(tryPlay, 400);
+          else onBlocked?.(true);
+        });
       }
     };
     tryPlay();
-    // Re-try when new audio track arrives (Safari may not start until then)
-    const onAdd = () => tryPlay();
+
+    // Re-play on new track / visibility return / receive of first audio frames.
+    const onAdd = () => { attempts = 0; tryPlay(); };
     stream.addEventListener("addtrack", onAdd);
-    return () => { stream.removeEventListener("addtrack", onAdd); };
-  }, [stream, volume]);
+    stream.getAudioTracks().forEach((t) => {
+      t.onunmute = () => { console.log("[call] remote audio track unmuted"); tryPlay(); };
+      t.onended = () => console.warn("[call] remote audio track ended");
+    });
+    const onVis = () => { if (document.visibilityState === "visible") tryPlay(); };
+    document.addEventListener("visibilitychange", onVis);
+
+    return () => {
+      cancelled = true;
+      stream.removeEventListener("addtrack", onAdd);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [stream, volume, onBlocked]);
+  // autoplay + playsInline are both required for mobile Safari to start without user gesture
+  // (after primeAudio() has unlocked the audio pipeline via the accept/start button).
   return <audio ref={ref} autoPlay playsInline />;
 }
