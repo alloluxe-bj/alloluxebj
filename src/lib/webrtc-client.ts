@@ -5,11 +5,22 @@ export type SignalPayload =
   | { type: "answer"; sdp: RTCSessionDescriptionInit; from?: string }
   | { type: "ice"; candidate: RTCIceCandidateInit; from?: string };
 
+// Public STUN + free OpenRelay TURN (Metered) — TURN is essential for calls that
+// cross symmetric NATs (mobile data ↔ wifi). These credentials are public/free
+// and rate-limited; for production traffic, replace with your own TURN provider.
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
   { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+  { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+  { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
 ];
+
+function logCall(...args: any[]) {
+  // eslint-disable-next-line no-console
+  console.log("[call]", ...args);
+}
 
 export interface PeerHandle {
   pc: RTCPeerConnection;
