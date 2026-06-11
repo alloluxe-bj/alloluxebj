@@ -104,7 +104,10 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
   const refresh = () => force((n) => n + 1);
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
+  // Kept for backward-compat; no longer attached to a DOM element.
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
+  // When play() is blocked by autoplay policy, we surface a "tap to enable" banner.
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   // Ringtone
   useEffect(() => {
