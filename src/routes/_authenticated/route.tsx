@@ -8,7 +8,7 @@ import { notify, requestNotificationPermission } from "@/lib/notify";
 import { enablePush } from "@/lib/push-client";
 import {
   LayoutDashboard, ShoppingBag, Truck, Wallet, History, LogOut, Trash2,
-  PiggyBank, UserCog, Trophy, Store,
+  PiggyBank, UserCog, Trophy, Store, MessageCircle,
 } from "lucide-react";
 import { useEffect } from "react";
 
@@ -123,8 +123,9 @@ function AuthLayout() {
         { to: "/dashboard", label: "Tableau", icon: LayoutDashboard },
         { to: "/sales", label: "Ventes", icon: ShoppingBag },
         { to: "/deliveries", label: "Livr.", icon: Truck },
+        { to: "/messages", label: "Msg", icon: MessageCircle },
         { to: "/pickups", label: "Retraits", icon: Store },
-        { to: "/expenses", label: "Dépenses", icon: Wallet },
+        { to: "/expenses", label: "Dép.", icon: Wallet },
         { to: "/other-income", label: "Entrées", icon: PiggyBank },
         { to: "/agents", label: "Agents", icon: UserCog },
         { to: "/team", label: "Équipe", icon: Trophy },
@@ -134,10 +135,17 @@ function AuthLayout() {
     ? [
         { to: "/assistant", label: "Tableau", icon: LayoutDashboard },
         { to: "/sales", label: "Ventes", icon: ShoppingBag },
+        { to: "/messages", label: "Msg", icon: MessageCircle },
       ]
     : isSupplier
-    ? [{ to: "/pickups", label: "Retraits", icon: Store }]
-    : [{ to: "/deliveries", label: "Livraisons", icon: Truck }];
+    ? [
+        { to: "/pickups", label: "Retraits", icon: Store },
+        { to: "/messages", label: "Msg", icon: MessageCircle },
+      ]
+    : [
+        { to: "/deliveries", label: "Livraisons", icon: Truck },
+        { to: "/messages", label: "Msg", icon: MessageCircle },
+      ];
 
   const roleLabel = isAdmin ? "Administrateur"
     : isAssistant ? "Assistant"

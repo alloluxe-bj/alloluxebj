@@ -1,0 +1,325 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  listConversations, openDirectConversation, listContacts,
+  listMessages, sendMessage, editMessage, deleteMessage, markRead,
+  getVoiceUploadUrl,
+} from "@/lib/messaging.functions";
+import { startCall } from "@/lib/calls.functions";
+import { getMe } from "@/lib/auth.functions";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Send, Mic, Square, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X,
+} from "lucide-react";
+import { notify } from "@/lib/notify";
+import { CallOverlay, useIncomingCallWatcher, type ActiveCall } from "@/components/CallOverlay";
+
+export const Route = createFileRoute("/_authenticated/messages")({
+  ssr: false,
+  component: MessagesPage,
+});
+
+function roleColor(role?: string) {
+  switch (role) {
+    case "admin": return "bg-primary/10 text-primary";
+    case "assistant": return "bg-blue-500/10 text-blue-700";
+    case "delivery": return "bg-amber-500/10 text-amber-700";
+    case "supplier": return "bg-emerald-500/10 text-emerald-700";
+    default: return "bg-muted text-muted-foreground";
+  }
+}
+function roleLabel(role?: string) {
+  return role === "admin" ? "Admin"
+    : role === "assistant" ? "Assistant"
+    : role === "supplier" ? "Fournisseur"
+    : role === "delivery" ? "Livreur"
+    : "—";
+}
+
+function MessagesPage() {
+  const qc = useQueryClient();
+  const meFn = useServerFn(getMe);
+  const listConvFn = useServerFn(listConversations);
+  const contactsFn = useServerFn(listContacts);
+  const openDirectFn = useServerFn(openDirectConversation);
+
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => meFn() });
+  const { data: convs = [] } = useQuery({
+    queryKey: ["conversations"],
+    queryFn: () => listConvFn(),
+    refetchInterval: 15000,
+  });
+  const { data: contacts = [] } = useQuery({ queryKey: ["contacts"], queryFn: () => contactsFn() });
+
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [showContacts, setShowContacts] = useState(false);
+  const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
+
+  // Realtime: new messages -> refresh list + notify if not in current conv
+  useEffect(() => {
+    if (!me?.userId) return;
+    const ch = supabase.channel("messages-feed")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (payload: any) => {
+        const m = payload.new;
+        if (!m) return;
+        qc.invalidateQueries({ queryKey: ["conversations"] });
+        if (m.conversation_id === activeConvId) {
+          qc.invalidateQueries({ queryKey: ["messages", m.conversation_id] });
+        } else if (m.sender_id !== me.userId) {
+          notify({ kind: "info", title: "💬 Nouveau message", body: m.kind === "voice" ? "Note vocale" : (m.content ?? "") });
+        }
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [me?.userId, activeConvId, qc]);
+
+  useIncomingCallWatcher(me?.userId, (call) => setActiveCall(call));
+
+  const openWith = useMutation({
+    mutationFn: (otherUserId: string) => openDirectFn({ data: { otherUserId } }),
+    onSuccess: (res) => {
+      setShowContacts(false);
+      setActiveConvId(res.id);
+      qc.invalidateQueries({ queryKey: ["conversations"] });
+    },
+  });
+
+  const activeConv = convs.find((c: any) => c.id === activeConvId);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-bold">Messages</h1>
+        <Button size="sm" onClick={() => setShowContacts(true)}>
+          <Plus className="w-4 h-4 mr-1" /> Nouveau
+        </Button>
+      </div>
+
+      {!activeConvId ? (
+        <div className="space-y-2">
+          {convs.length === 0 ? (
+            <div className="text-center text-muted-foreground text-sm py-8">
+              Aucune conversation. Démarre-en une avec « Nouveau ».
+            </div>
+          ) : (
+            convs.map((c: any) => (
+              <button key={c.id} onClick={() => setActiveConvId(c.id)}
+                className="w-full text-left bg-card rounded-lg p-3 border shadow-sm hover:bg-accent/40 transition">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-medium truncate">{c.title}</span>
+                    {c.otherRole && (
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.otherRole)}`}>
+                        {roleLabel(c.otherRole)}
+                      </span>
+                    )}
+                  </div>
+                  {c.unread > 0 && <Badge className="bg-primary text-primary-foreground">{c.unread}</Badge>}
+                </div>
+                <div className="text-xs text-muted-foreground truncate mt-1">
+                  {c.lastMessage ? (c.lastMessage.kind === "voice" ? "🎤 Note vocale" : c.lastMessage.content) : "—"}
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+      ) : (
+        <ChatPanel
+          conv={activeConv}
+          me={me}
+          onBack={() => setActiveConvId(null)}
+          onCall={(kind: "audio" | "video") => {
+            if (!activeConv?.otherId) return;
+            setActiveCall({
+              role: "caller",
+              conversationId: activeConv.id,
+              peerUserId: activeConv.otherId,
+              peerName: activeConv.title,
+              kind,
+            });
+          }}
+        />
+      )}
+
+      {showContacts && (
+        <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setShowContacts(false)}>
+          <div className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[80vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold">Démarrer une conversation</h2>
+              <button onClick={() => setShowContacts(false)}><X className="w-5 h-5" /></button>
+            </div>
+            <div className="space-y-1">
+              {contacts.map((c: any) => (
+                <button key={c.id} onClick={() => openWith.mutate(c.id)}
+                  className="w-full flex items-center justify-between p-3 rounded-lg hover:bg-accent text-left">
+                  <span>{c.name}</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${roleColor(c.role)}`}>{roleLabel(c.role)}</span>
+                </button>
+              ))}
+              {contacts.length === 0 && <div className="text-sm text-muted-foreground text-center py-6">Aucun contact disponible.</div>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeCall && (
+        <CallOverlay
+          call={activeCall}
+          me={me}
+          onClose={() => setActiveCall(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function ChatPanel({ conv, me, onBack, onCall }: any) {
+  const qc = useQueryClient();
+  const listMsgsFn = useServerFn(listMessages);
+  const sendMsgFn = useServerFn(sendMessage);
+  const editFn = useServerFn(editMessage);
+  const delFn = useServerFn(deleteMessage);
+  const markFn = useServerFn(markRead);
+  const voiceUrlFn = useServerFn(getVoiceUploadUrl);
+
+  const [text, setText] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const recRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const recStartRef = useRef<number>(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const { data: msgs = [] } = useQuery({
+    queryKey: ["messages", conv?.id],
+    queryFn: () => listMsgsFn({ data: { conversationId: conv.id, limit: 100 } }),
+    enabled: !!conv?.id,
+    refetchInterval: 8000,
+  });
+
+  useEffect(() => {
+    if (conv?.id) markFn({ data: { conversationId: conv.id } }).then(() => qc.invalidateQueries({ queryKey: ["conversations"] }));
+  }, [conv?.id, msgs.length]);
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  }, [msgs.length]);
+
+  const send = useMutation({
+    mutationFn: () => sendMsgFn({ data: { conversationId: conv.id, kind: "text", content: text } }),
+    onSuccess: () => { setText(""); qc.invalidateQueries({ queryKey: ["messages", conv.id] }); },
+  });
+
+  const editMut = useMutation({
+    mutationFn: () => editFn({ data: { id: editingId!, content: text } }),
+    onSuccess: () => { setText(""); setEditingId(null); qc.invalidateQueries({ queryKey: ["messages", conv.id] }); },
+  });
+
+  const delMut = useMutation({
+    mutationFn: (id: string) => delFn({ data: { id } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["messages", conv.id] }),
+  });
+
+  async function startRec() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      chunksRef.current = [];
+      mr.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        const duration = Date.now() - recStartRef.current;
+        const { path, signedUrl } = await voiceUrlFn({ data: { filename: "note.webm" } });
+        await fetch(signedUrl, { method: "PUT", headers: { "Content-Type": "audio/webm" }, body: blob });
+        await sendMsgFn({ data: { conversationId: conv.id, kind: "voice", voice_path: path, voice_duration_ms: duration } });
+        qc.invalidateQueries({ queryKey: ["messages", conv.id] });
+      };
+      mr.start();
+      recRef.current = mr;
+      recStartRef.current = Date.now();
+      setRecording(true);
+    } catch (e: any) {
+      notify({ kind: "info", title: "Micro inaccessible", body: e.message });
+    }
+  }
+  function stopRec() {
+    try { recRef.current?.stop(); } catch {}
+    setRecording(false);
+  }
+
+  if (!conv) return null;
+
+  return (
+    <div className="flex flex-col h-[calc(100vh-220px)] bg-card border rounded-lg shadow-sm overflow-hidden">
+      <div className="flex items-center justify-between p-3 border-b">
+        <div className="flex items-center gap-2 min-w-0">
+          <button onClick={onBack}><ArrowLeft className="w-5 h-5" /></button>
+          <div className="min-w-0">
+            <div className="font-semibold truncate">{conv.title}</div>
+            <div className="text-[11px] text-muted-foreground">{roleLabel(conv.otherRole)}</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button size="icon" variant="ghost" onClick={() => onCall("audio")}><Phone className="w-5 h-5" /></Button>
+          <Button size="icon" variant="ghost" onClick={() => onCall("video")}><Video className="w-5 h-5" /></Button>
+        </div>
+      </div>
+
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2 bg-secondary/20">
+        {msgs.map((m: any) => {
+          const mine = m.sender_id === me?.userId;
+          return (
+            <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+              <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm shadow ${mine ? "bg-primary text-primary-foreground" : "bg-card border"}`}>
+                {m.deleted_at ? (
+                  <em className="opacity-70">Message supprimé</em>
+                ) : m.kind === "voice" ? (
+                  <audio controls src={m.voice_signed_url ?? ""} className="max-w-[220px]" />
+                ) : (
+                  <span className="whitespace-pre-wrap break-words">{m.content}</span>
+                )}
+                <div className={`text-[10px] mt-1 flex items-center gap-2 ${mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
+                  <span>{new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                  {m.edited_at && <span>(modifié)</span>}
+                  {mine && !m.deleted_at && (
+                    <>
+                      {m.kind === "text" && (
+                        <button onClick={() => { setEditingId(m.id); setText(m.content ?? ""); }}>
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
+                      <button onClick={() => delMut.mutate(m.id)}><Trash2 className="w-3 h-3" /></button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="p-2 border-t flex items-center gap-2">
+        <Input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={editingId ? "Modifier…" : "Message"}
+          onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) (editingId ? editMut : send).mutate(); }}
+        />
+        {recording ? (
+          <Button size="icon" variant="destructive" onClick={stopRec}><Square className="w-4 h-4" /></Button>
+        ) : (
+          <Button size="icon" variant="ghost" onClick={startRec}><Mic className="w-4 h-4" /></Button>
+        )}
+        <Button size="icon" disabled={!text.trim()} onClick={() => (editingId ? editMut : send).mutate()}>
+          <Send className="w-4 h-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}

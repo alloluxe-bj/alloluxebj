@@ -17,6 +17,7 @@ import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/t
 import { Route as AuthenticatedSalesRouteImport } from './routes/_authenticated/sales'
 import { Route as AuthenticatedPickupsRouteImport } from './routes/_authenticated/pickups'
 import { Route as AuthenticatedOtherIncomeRouteImport } from './routes/_authenticated/other-income'
+import { Route as AuthenticatedMessagesRouteImport } from './routes/_authenticated/messages'
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
 import { Route as AuthenticatedExpensesRouteImport } from './routes/_authenticated/expenses'
 import { Route as AuthenticatedDeliveriesRouteImport } from './routes/_authenticated/deliveries'
@@ -65,6 +66,11 @@ const AuthenticatedOtherIncomeRoute =
     path: '/other-income',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedMessagesRoute = AuthenticatedMessagesRouteImport.update({
+  id: '/messages',
+  path: '/messages',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedHistoryRoute = AuthenticatedHistoryRouteImport.update({
   id: '/history',
   path: '/history',
@@ -111,6 +117,7 @@ export interface FileRoutesByFullPath {
   '/deliveries': typeof AuthenticatedDeliveriesRoute
   '/expenses': typeof AuthenticatedExpensesRoute
   '/history': typeof AuthenticatedHistoryRoute
+  '/messages': typeof AuthenticatedMessagesRoute
   '/other-income': typeof AuthenticatedOtherIncomeRoute
   '/pickups': typeof AuthenticatedPickupsRoute
   '/sales': typeof AuthenticatedSalesRoute
@@ -127,6 +134,7 @@ export interface FileRoutesByTo {
   '/deliveries': typeof AuthenticatedDeliveriesRoute
   '/expenses': typeof AuthenticatedExpensesRoute
   '/history': typeof AuthenticatedHistoryRoute
+  '/messages': typeof AuthenticatedMessagesRoute
   '/other-income': typeof AuthenticatedOtherIncomeRoute
   '/pickups': typeof AuthenticatedPickupsRoute
   '/sales': typeof AuthenticatedSalesRoute
@@ -145,6 +153,7 @@ export interface FileRoutesById {
   '/_authenticated/deliveries': typeof AuthenticatedDeliveriesRoute
   '/_authenticated/expenses': typeof AuthenticatedExpensesRoute
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
+  '/_authenticated/messages': typeof AuthenticatedMessagesRoute
   '/_authenticated/other-income': typeof AuthenticatedOtherIncomeRoute
   '/_authenticated/pickups': typeof AuthenticatedPickupsRoute
   '/_authenticated/sales': typeof AuthenticatedSalesRoute
@@ -163,6 +172,7 @@ export interface FileRouteTypes {
     | '/deliveries'
     | '/expenses'
     | '/history'
+    | '/messages'
     | '/other-income'
     | '/pickups'
     | '/sales'
@@ -179,6 +189,7 @@ export interface FileRouteTypes {
     | '/deliveries'
     | '/expenses'
     | '/history'
+    | '/messages'
     | '/other-income'
     | '/pickups'
     | '/sales'
@@ -196,6 +207,7 @@ export interface FileRouteTypes {
     | '/_authenticated/deliveries'
     | '/_authenticated/expenses'
     | '/_authenticated/history'
+    | '/_authenticated/messages'
     | '/_authenticated/other-income'
     | '/_authenticated/pickups'
     | '/_authenticated/sales'
@@ -267,6 +279,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOtherIncomeRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/messages': {
+      id: '/_authenticated/messages'
+      path: '/messages'
+      fullPath: '/messages'
+      preLoaderRoute: typeof AuthenticatedMessagesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/history': {
       id: '/_authenticated/history'
       path: '/history'
@@ -327,6 +346,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDeliveriesRoute: typeof AuthenticatedDeliveriesRoute
   AuthenticatedExpensesRoute: typeof AuthenticatedExpensesRoute
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
+  AuthenticatedMessagesRoute: typeof AuthenticatedMessagesRoute
   AuthenticatedOtherIncomeRoute: typeof AuthenticatedOtherIncomeRoute
   AuthenticatedPickupsRoute: typeof AuthenticatedPickupsRoute
   AuthenticatedSalesRoute: typeof AuthenticatedSalesRoute
@@ -342,6 +362,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDeliveriesRoute: AuthenticatedDeliveriesRoute,
   AuthenticatedExpensesRoute: AuthenticatedExpensesRoute,
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
+  AuthenticatedMessagesRoute: AuthenticatedMessagesRoute,
   AuthenticatedOtherIncomeRoute: AuthenticatedOtherIncomeRoute,
   AuthenticatedPickupsRoute: AuthenticatedPickupsRoute,
   AuthenticatedSalesRoute: AuthenticatedSalesRoute,

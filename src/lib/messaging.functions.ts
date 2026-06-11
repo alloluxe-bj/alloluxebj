@@ -1,0 +1,245 @@
+import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { z } from "zod";
+
+// List conversations for current user with last message preview + unread count.
+export const listConversations = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { data: parts } = await supabase
+      .from("conversation_participants")
+      .select("conversation_id,last_read_at")
+      .eq("user_id", userId);
+    const convIds = (parts ?? []).map((p: any) => p.conversation_id);
+    if (convIds.length === 0) return [];
+    const lastReadMap = new Map((parts ?? []).map((p: any) => [p.conversation_id, p.last_read_at]));
+
+    const { data: convs } = await supabase
+      .from("conversations")
+      .select("id,type,title,last_message_at,created_at,created_by")
+      .in("id", convIds)
+      .order("last_message_at", { ascending: false });
+
+    const { data: allParts } = await supabase
+      .from("conversation_participants")
+      .select("conversation_id,user_id")
+      .in("conversation_id", convIds);
+
+    const userIds = Array.from(new Set((allParts ?? []).map((p: any) => p.user_id)));
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: profiles } = await supabaseAdmin
+      .from("profiles").select("id,full_name,email").in("id", userIds);
+    const profMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
+    const { data: roles } = await supabaseAdmin
+      .from("user_roles").select("user_id,role").in("user_id", userIds);
+    const roleMap = new Map<string, string>();
+    (roles ?? []).forEach((r: any) => { if (!roleMap.has(r.user_id)) roleMap.set(r.user_id, r.role); });
+
+    // Last message per conv
+    const { data: lastMsgs } = await supabase
+      .from("messages").select("id,conversation_id,kind,content,sender_id,created_at,deleted_at")
+      .in("conversation_id", convIds).order("created_at", { ascending: false }).limit(200);
+    const lastByConv = new Map<string, any>();
+    (lastMsgs ?? []).forEach((m: any) => { if (!lastByConv.has(m.conversation_id)) lastByConv.set(m.conversation_id, m); });
+
+    // Unread counts
+    const unreadByConv = new Map<string, number>();
+    for (const cid of convIds) {
+      const lastRead = lastReadMap.get(cid);
+      const { count } = await supabase
+        .from("messages")
+        .select("id", { count: "exact", head: true })
+        .eq("conversation_id", cid)
+        .neq("sender_id", userId)
+        .gt("created_at", lastRead ?? "1970-01-01");
+      unreadByConv.set(cid, count ?? 0);
+    }
+
+    return (convs ?? []).map((c: any) => {
+      const members = (allParts ?? []).filter((p: any) => p.conversation_id === c.id).map((p: any) => {
+        const prof = profMap.get(p.user_id);
+        return {
+          id: p.user_id,
+          name: prof?.full_name ?? prof?.email ?? "Inconnu",
+          role: roleMap.get(p.user_id) ?? "delivery",
+        };
+      });
+      const other = members.find((m: any) => m.id !== userId);
+      const lm = lastByConv.get(c.id);
+      return {
+        id: c.id,
+        type: c.type,
+        title: c.title ?? other?.name ?? "Conversation",
+        otherRole: other?.role,
+        otherId: other?.id,
+        members,
+        lastMessage: lm ? {
+          kind: lm.kind,
+          content: lm.deleted_at ? "Message supprimé" : (lm.content ?? (lm.kind === "voice" ? "Note vocale" : "")),
+          sender_id: lm.sender_id,
+          created_at: lm.created_at,
+        } : null,
+        unread: unreadByConv.get(c.id) ?? 0,
+        last_message_at: c.last_message_at,
+      };
+    });
+  });
+
+// Open or create a direct conversation with another user.
+export const openDirectConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ otherUserId: z.string().uuid() }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    if (data.otherUserId === userId) throw new Error("Conversation avec soi-même impossible");
+
+    // Find an existing direct conversation containing both users
+    const { data: mine } = await supabase
+      .from("conversation_participants").select("conversation_id").eq("user_id", userId);
+    const myConvs = (mine ?? []).map((r: any) => r.conversation_id);
+    if (myConvs.length > 0) {
+      const { data: shared } = await supabase
+        .from("conversation_participants")
+        .select("conversation_id")
+        .eq("user_id", data.otherUserId)
+        .in("conversation_id", myConvs);
+      const sharedIds = (shared ?? []).map((s: any) => s.conversation_id);
+      if (sharedIds.length > 0) {
+        const { data: directs } = await supabase
+          .from("conversations").select("id,type").in("id", sharedIds).eq("type", "direct" as any);
+        if (directs && directs.length > 0) return { id: directs[0].id };
+      }
+    }
+    // Create new
+    const { data: conv, error } = await supabase
+      .from("conversations").insert({ type: "direct" as any, created_by: userId }).select("id").single();
+    if (error) throw new Error(error.message);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("conversation_participants").insert([
+      { conversation_id: conv.id, user_id: userId },
+      { conversation_id: conv.id, user_id: data.otherUserId },
+    ]);
+    return { id: conv.id };
+  });
+
+// List messages of a conversation (newest last for display).
+export const listMessages = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ conversationId: z.string().uuid(), limit: z.number().int().min(1).max(200).default(100) }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase } = context;
+    const { data: msgs, error } = await supabase
+      .from("messages")
+      .select("id,conversation_id,sender_id,kind,content,voice_url,voice_duration_ms,edited_at,deleted_at,created_at")
+      .eq("conversation_id", data.conversationId)
+      .order("created_at", { ascending: true })
+      .limit(data.limit);
+    if (error) throw new Error(error.message);
+    // Sign voice URLs (bucket private)
+    const out: any[] = [];
+    for (const m of msgs ?? []) {
+      let url = m.voice_url;
+      if (m.kind === "voice" && m.voice_url) {
+        const { data: signed } = await supabase.storage.from("voice-notes").createSignedUrl(m.voice_url, 3600);
+        url = signed?.signedUrl ?? null;
+      }
+      out.push({ ...m, voice_signed_url: url });
+    }
+    return out;
+  });
+
+export const sendMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({
+    conversationId: z.string().uuid(),
+    kind: z.enum(["text", "voice"]).default("text"),
+    content: z.string().max(4000).optional(),
+    voice_path: z.string().max(500).optional(),
+    voice_duration_ms: z.number().int().min(0).max(10 * 60 * 1000).optional(),
+  }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    if (data.kind === "text" && !data.content?.trim()) throw new Error("Message vide");
+    if (data.kind === "voice" && !data.voice_path) throw new Error("Note vocale manquante");
+    const { data: m, error } = await supabase.from("messages").insert({
+      conversation_id: data.conversationId,
+      sender_id: userId,
+      kind: data.kind as any,
+      content: data.kind === "text" ? data.content!.trim() : null,
+      voice_url: data.kind === "voice" ? data.voice_path : null,
+      voice_duration_ms: data.voice_duration_ms ?? null,
+    }).select("id,created_at").single();
+    if (error) throw new Error(error.message);
+    return m;
+  });
+
+export const editMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ id: z.string().uuid(), content: z.string().min(1).max(4000) }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase } = context;
+    const { error } = await supabase.from("messages")
+      .update({ content: data.content.trim(), edited_at: new Date().toISOString() })
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ id: z.string().uuid() }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase } = context;
+    const { error } = await supabase.from("messages")
+      .update({ deleted_at: new Date().toISOString(), content: null, voice_url: null })
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const markRead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ conversationId: z.string().uuid() }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    await supabase.from("conversation_participants")
+      .update({ last_read_at: new Date().toISOString() })
+      .eq("conversation_id", data.conversationId).eq("user_id", userId);
+    return { ok: true };
+  });
+
+// List contacts the current user can talk to (everyone approved except self).
+export const listContacts = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: profiles } = await supabaseAdmin
+      .from("profiles")
+      .select("id,full_name,email,status,deleted_at")
+      .eq("status", "approved")
+      .is("deleted_at", null);
+    const ids = (profiles ?? []).filter((p: any) => p.id !== userId).map((p: any) => p.id);
+    const { data: roles } = await supabaseAdmin
+      .from("user_roles").select("user_id,role").in("user_id", ids);
+    const roleMap = new Map<string, string>();
+    (roles ?? []).forEach((r: any) => { if (!roleMap.has(r.user_id)) roleMap.set(r.user_id, r.role); });
+    return (profiles ?? []).filter((p: any) => p.id !== userId).map((p: any) => ({
+      id: p.id,
+      name: p.full_name ?? p.email,
+      role: roleMap.get(p.id) ?? "delivery",
+    }));
+  });
+
+// Signed upload URL for voice note
+export const getVoiceUploadUrl = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ filename: z.string().min(1).max(120) }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const path = `${userId}/${Date.now()}-${data.filename.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    const { data: signed, error } = await supabase.storage.from("voice-notes").createSignedUploadUrl(path);
+    if (error) throw new Error(error.message);
+    return { path, token: signed.token, signedUrl: signed.signedUrl };
+  });
