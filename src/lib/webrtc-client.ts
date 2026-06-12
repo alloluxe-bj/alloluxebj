@@ -359,6 +359,7 @@ export async function createMesh(opts: {
     getRemoteStream: (id) => peers.get(id)?.stream,
     handleSignal, setMuted, setVideoOff,
     switchCamera, startScreenShare, stopScreenShare, isScreenSharing,
+    enableVideo, hasVideo,
     getNetworkQuality,
     close,
   };
