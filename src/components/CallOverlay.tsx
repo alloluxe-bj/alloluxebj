@@ -714,8 +714,12 @@ function RemoteAudio({
         p.then(() => {
           attempts = 0;
           onBlocked?.(false);
-          console.log("[call] remote audio playing, tracks=", stream.getAudioTracks().length,
-            "track-enabled=", stream.getAudioTracks().map((t) => t.enabled));
+          const tracks = stream.getAudioTracks();
+          console.log("[call] ✅ audio element playing — tracks=", tracks.length,
+            "enabled=", tracks.map((t) => t.enabled),
+            "readyState=", tracks.map((t) => t.readyState),
+            "muted=", tracks.map((t) => t.muted),
+            "el.muted=", el.muted, "el.volume=", el.volume, "el.paused=", el.paused);
         }).catch((err) => {
           console.warn("[call] remote audio play() rejected", err?.name, err?.message);
           // Retry a few times — Safari sometimes needs a tick after srcObject set.
