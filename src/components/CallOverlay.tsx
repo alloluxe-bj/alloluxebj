@@ -210,6 +210,11 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
           callId,
           sendSignal: async (toUser, payload) => { await signalFn({ data: { callId, toUser, payload } }); },
           onRemoteUpdate: refresh,
+          onVideoUpgrade: (fromUserId) => {
+            const p = participants.find((p) => p.user_id === fromUserId);
+            notify({ kind: "info", title: "📹 Caméra activée", body: `${p?.name ?? "Un participant"} a activé sa caméra` });
+            refresh();
+          },
         });
         if (cancelled) { mesh.close(); return; }
         meshRef.current = mesh;
