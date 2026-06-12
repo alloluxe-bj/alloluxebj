@@ -91,6 +91,9 @@ export interface MeshHandle {
   startScreenShare: () => Promise<void>;
   stopScreenShare: () => Promise<void>;
   isScreenSharing: () => boolean;
+  /** Add camera video track to an in-progress audio call (audio→video upgrade). */
+  enableVideo: () => Promise<void>;
+  hasVideo: () => boolean;
   /** Sample WebRTC stats — returns aggregate quality across peers. */
   getNetworkQuality: () => Promise<{ score: "good" | "medium" | "poor"; rttMs: number; lossPct: number; kbps: number }>;
   close: () => void;
@@ -220,22 +223,48 @@ export async function createMesh(opts: {
   function setMuted(m: boolean) { localStream.getAudioTracks().forEach((t) => (t.enabled = !m)); }
   function setVideoOff(v: boolean) { localStream.getVideoTracks().forEach((t) => (t.enabled = !v)); }
 
+  /** Renegotiate a single peer connection (used after addTrack — replaceTrack alone doesn't need it). */
+  async function renegotiate(peerId: string) {
+    const entry = peers.get(peerId);
+    if (!entry) return;
+    const pc = entry.pc;
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await opts.sendSignal(peerId, { type: "offer", sdp: offer });
+      console.log("[call] 🔄 renegotiated with", peerId);
+    } catch (e) { console.warn("[call] renegotiate failed", peerId, e); }
+  }
+
   async function replaceVideoTrack(newTrack: MediaStreamTrack | null) {
     // Replace on every peer connection — if no video sender yet (audio-only call
-    // upgraded to screen share), add the track so remote peers actually receive it.
-    peers.forEach(({ pc }) => {
+    // upgraded to screen share / camera), add the track AND renegotiate so remote peers receive it.
+    const needsRenegotiation: string[] = [];
+    peers.forEach(({ pc }, peerId) => {
       const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
       if (sender) {
         sender.replaceTrack(newTrack);
       } else if (newTrack) {
-        try { pc.addTrack(newTrack, localStream); } catch {}
+        try { pc.addTrack(newTrack, localStream); needsRenegotiation.push(peerId); } catch (e) { console.warn("[call] addTrack failed", e); }
       }
     });
     // Update local stream too so the local <video> preview reflects the change
     const old = localStream.getVideoTracks()[0];
     if (old && old !== newTrack) { localStream.removeTrack(old); try { old.stop(); } catch {} }
     if (newTrack && !localStream.getVideoTracks().includes(newTrack)) localStream.addTrack(newTrack);
+    // Renegotiate after addTrack
+    for (const id of needsRenegotiation) await renegotiate(id);
   }
+
+  async function enableVideo() {
+    if (localStream.getVideoTracks().length > 0) return; // already has video
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } });
+    const track = s.getVideoTracks()[0];
+    originalVideoTrack = track;
+    await replaceVideoTrack(track);
+  }
+
+  function hasVideo() { return localStream.getVideoTracks().length > 0; }
 
   async function switchCamera() {
     if (screenStream) return; // not while screen sharing
@@ -330,6 +359,7 @@ export async function createMesh(opts: {
     getRemoteStream: (id) => peers.get(id)?.stream,
     handleSignal, setMuted, setVideoOff,
     switchCamera, startScreenShare, stopScreenShare, isScreenSharing,
+    enableVideo, hasVideo,
     getNetworkQuality,
     close,
   };

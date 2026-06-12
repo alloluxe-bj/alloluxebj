@@ -255,12 +255,12 @@ export const hideConversation = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// List messages of a conversation (newest last for display).
+// List messages of a conversation (newest last for display) WITH per-message status aggregate.
 export const listMessages = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i) => z.object({ conversationId: z.string().uuid(), limit: z.number().int().min(1).max(200).default(100) }).parse(i))
   .handler(async ({ context, data }) => {
-    const { supabase } = context;
+    const { supabase, userId } = context;
     const { data: msgs, error } = await (supabase as any)
       .from("messages")
       .select("id,conversation_id,sender_id,kind,content,voice_url,voice_duration_ms,media_url,media_thumb_url,media_mime,media_width,media_height,edited_at,deleted_at,created_at,call_id")
@@ -268,6 +268,27 @@ export const listMessages = createServerFn({ method: "POST" })
       .order("created_at", { ascending: true })
       .limit(data.limit);
     if (error) throw new Error(error.message);
+
+    // Recipient count (everyone except sender) — needed to compute ✓✓ vs ✓✓ read aggregates.
+    const { data: parts } = await (supabase as any)
+      .from("conversation_participants")
+      .select("user_id")
+      .eq("conversation_id", data.conversationId);
+    const recipientCount = Math.max(1, ((parts ?? []).length) - 1);
+
+    const myMsgIds = (msgs ?? []).filter((m: any) => m.sender_id === userId).map((m: any) => m.id);
+    const statusByMsg = new Map<string, { delivered: number; read: number }>();
+    if (myMsgIds.length) {
+      const { data: statuses } = await (supabase as any)
+        .from("message_status").select("message_id,delivered_at,read_at").in("message_id", myMsgIds);
+      (statuses ?? []).forEach((s: any) => {
+        const cur = statusByMsg.get(s.message_id) ?? { delivered: 0, read: 0 };
+        if (s.delivered_at) cur.delivered++;
+        if (s.read_at) cur.read++;
+        statusByMsg.set(s.message_id, cur);
+      });
+    }
+
     // Sign URLs (private buckets)
     const out: any[] = [];
     for (const m of msgs ?? []) {
@@ -286,7 +307,15 @@ export const listMessages = createServerFn({ method: "POST" })
           thumbSigned = t?.signedUrl ?? null;
         }
       }
-      out.push({ ...m, voice_signed_url: voiceSigned, media_signed_url: mediaSigned, media_thumb_signed_url: thumbSigned });
+      let status: "sent" | "delivered" | "read" = "sent";
+      if (m.sender_id === userId) {
+        const st = statusByMsg.get(m.id);
+        if (st) {
+          if (st.read >= recipientCount) status = "read";
+          else if (st.delivered > 0) status = "delivered";
+        }
+      }
+      out.push({ ...m, voice_signed_url: voiceSigned, media_signed_url: mediaSigned, media_thumb_signed_url: thumbSigned, status });
     }
     return out;
   });
@@ -384,6 +413,38 @@ export const markRead = createServerFn({ method: "POST" })
     await supabase.from("conversation_participants")
       .update({ last_read_at: new Date().toISOString() })
       .eq("conversation_id", data.conversationId).eq("user_id", userId);
+    // Mark all incoming messages of this conversation as delivered + read for me.
+    const { data: msgs } = await (supabase as any)
+      .from("messages")
+      .select("id")
+      .eq("conversation_id", data.conversationId)
+      .neq("sender_id", userId);
+    const ids = (msgs ?? []).map((m: any) => m.id);
+    if (ids.length) {
+      const now = new Date().toISOString();
+      await (supabase as any).from("message_status").upsert(
+        ids.map((id: string) => ({ message_id: id, user_id: userId, conversation_id: data.conversationId, delivered_at: now, read_at: now })),
+        { onConflict: "message_id,user_id" }
+      );
+    }
+    return { ok: true };
+  });
+
+/** Mark a list of incoming messages as delivered for me (called on realtime INSERT). */
+export const markDelivered = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({
+    conversationId: z.string().uuid(),
+    messageIds: z.array(z.string().uuid()).min(1).max(200),
+  }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const now = new Date().toISOString();
+    await supabaseAdmin.from("message_status").upsert(
+      data.messageIds.map((id) => ({ message_id: id, user_id: userId, conversation_id: data.conversationId, delivered_at: now })),
+      { onConflict: "message_id,user_id", ignoreDuplicates: false }
+    );
     return { ok: true };
   });
 

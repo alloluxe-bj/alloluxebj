@@ -291,10 +291,11 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
     }
   }
   async function toggleSpeaker() {
-    // The volume prop on each <RemoteAudio> reacts to `speaker` state below.
-    // setSinkId() output-device selection requires explicit user permission and is
-    // unreliable on mobile — we rely on volume toggle which works everywhere.
     setSpeaker((s) => !s);
+  }
+  async function enableVideoUpgrade() {
+    try { await meshRef.current?.enableVideo(); refresh(); }
+    catch (e: any) { notify({ kind: "info", title: "Caméra", body: e?.message || "Activation impossible" }); }
   }
 
   function toggleRecord() {
@@ -451,12 +452,19 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
             <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={toggleSpeaker} title="Haut-parleur">
               {speaker ? <Volume2 /> : <VolumeX />}
             </Button>
-            {call.kind === "video" && (
+            {/* Video toggle: works for video calls AND for audio calls after enabling camera */}
+            {(call.kind === "video" || meshRef.current?.hasVideo()) && (
               <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={toggleVideo} title="Vidéo">
                 {videoOff ? <VideoOff /> : <Video />}
               </Button>
             )}
-            {call.kind === "video" && !screenSharing && (
+            {/* Enable camera mid-call (audio→video upgrade) */}
+            {call.kind === "audio" && !meshRef.current?.hasVideo() && (
+              <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={enableVideoUpgrade} title="Activer la caméra">
+                <Video />
+              </Button>
+            )}
+            {(call.kind === "video" || meshRef.current?.hasVideo()) && !screenSharing && (
               <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={flipCamera} title="Changer de caméra">
                 <SwitchCamera />
               </Button>
@@ -565,7 +573,10 @@ function ParticipantCard({
       style={{ animation: speaking ? "pulse 1.4s ease-in-out infinite" : undefined }}
     >
       {videoEnabled && stream && stream.getVideoTracks().some((t) => t.enabled) ? (
-        <video ref={videoRef} autoPlay playsInline muted={isMe} className="w-full h-full object-cover" />
+        // Always mute the <video> element — audio is handled by a dedicated <RemoteAudio>
+        // sink in the parent. Without muted, the <video> would replay the remote stream's
+        // audio in parallel (double audio) AND its autoplay can be blocked by the browser.
+        <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
       ) : (
         <div className="absolute inset-0 flex items-center justify-center">
           <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center text-3xl font-bold shadow-2xl ${speaking ? "bg-emerald-500/30" : "bg-white/10"} backdrop-blur`}>
@@ -667,7 +678,10 @@ function ParticipantCardWrapper({
 }) {
   const stream = card.isMe ? (mesh?.localStream ?? null) : (mesh?.getRemoteStream(card.id) ?? null);
   const speaking = useSpeakingDetector(stream);
-  const videoEnabled = kind === "video" && (!card.isMe || !videoOff);
+  // Render video whenever the stream actually has an enabled video track — this
+  // makes audio→video upgrades and screen shares appear without restarting the call.
+  const hasVideoTrack = !!stream && stream.getVideoTracks().some((t) => t.enabled);
+  const videoEnabled = hasVideoTrack && (!card.isMe || !videoOff);
   return (
     <div className="contents">
       {/* If me, also wire local <video> ref for the existing autoplay logic */}
