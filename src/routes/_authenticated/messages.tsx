@@ -661,11 +661,11 @@ function ChatPanel({
                       <button onClick={() => delMut.mutate(m.id)}><Trash2 className="w-3 h-3" /></button>
                       {/* Status ticks: ✓ sent, ✓✓ delivered, ✓✓ bleu read */}
                       {m.status === "read" ? (
-                        <CheckCheck className="w-3.5 h-3.5 text-sky-300" title="Lu" />
+                        <span title="Lu"><CheckCheck className="w-3.5 h-3.5 text-sky-300" /></span>
                       ) : m.status === "delivered" ? (
-                        <CheckCheck className="w-3.5 h-3.5 opacity-80" title="Livré" />
+                        <span title="Livré"><CheckCheck className="w-3.5 h-3.5 opacity-80" /></span>
                       ) : (
-                        <Check className="w-3.5 h-3.5 opacity-70" title="Envoyé" />
+                        <span title="Envoyé"><Check className="w-3.5 h-3.5 opacity-70" /></span>
                       )}
                     </>
                   )}
