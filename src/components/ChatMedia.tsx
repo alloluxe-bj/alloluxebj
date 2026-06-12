@@ -127,7 +127,7 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
       <audio
         ref={audioRef}
         src={audioSrc}
-        preload="metadata"
+        preload="none"
         onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (isFinite(d)) setDur(d); }}
         onDurationChange={(e) => { const d = e.currentTarget.duration; if (isFinite(d)) setDur(d); }}
         onTimeUpdate={(e) => setPos(e.currentTarget.currentTime || 0)}
