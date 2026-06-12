@@ -136,7 +136,7 @@ export async function createMesh(opts: {
     localStream.getTracks().forEach((t) => {
       const sender = pc.addTrack(t, localStream);
       if (t.kind === "audio") {
-        console.log("[call] ✅ audio track sent →", remoteUserId,
+        console.log("[call] ✅ AUDIO SENDER présent →", remoteUserId,
           "enabled=", t.enabled, "readyState=", t.readyState, "muted=", t.muted,
           "sender?", !!sender);
       } else {
@@ -146,11 +146,11 @@ export async function createMesh(opts: {
     pc.ontrack = (e) => {
       const t = e.track;
       if (t.kind === "audio") {
-        console.log("[call] ✅ audio track received ←", remoteUserId,
+        console.log("[call] ✅ TRACK RECU: audio ←", remoteUserId,
           "enabled=", t.enabled, "readyState=", t.readyState, "muted=", t.muted,
           "streams=", e.streams.length);
       } else {
-        logCall("ontrack ←", remoteUserId, t.kind, "streams=", e.streams.length);
+        console.log("[call] ✅ TRACK RECU:", t.kind, "←", remoteUserId, "streams=", e.streams.length);
       }
       e.streams[0].getTracks().forEach((tr) => {
         if (!stream.getTracks().includes(tr)) stream.addTrack(tr);
@@ -161,6 +161,7 @@ export async function createMesh(opts: {
       t.onended = () => console.warn("[call] remote", t.kind, "track ended ←", remoteUserId);
       opts.onRemoteUpdate();
     };
+
     pc.onicecandidate = (e) => {
       if (e.candidate) opts.sendSignal(remoteUserId, { type: "ice", candidate: e.candidate.toJSON() });
     };
