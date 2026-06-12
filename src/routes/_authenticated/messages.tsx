@@ -330,6 +330,7 @@ function ChatPanel({
   const editFn = useServerFn(editMessage);
   const delFn = useServerFn(deleteMessage);
   const markFn = useServerFn(markRead);
+  const deliveredFn = useServerFn(markDelivered);
   const voiceUrlFn = useServerFn(getVoiceUploadUrl);
   const mediaUrlFn = useServerFn(getChatMediaUploadUrl);
 
@@ -355,13 +356,42 @@ function ChatPanel({
     refetchInterval: 8000,
   });
 
+  // Mark this conversation read whenever it opens or messages change.
   useEffect(() => {
     if (conv?.id) markFn({ data: { conversationId: conv.id } }).then(() => qc.invalidateQueries({ queryKey: ["conversations"] }));
   }, [conv?.id, msgs.length]);
 
+  // Auto-mark incoming messages as DELIVERED + subscribe to status updates so ticks refresh live.
+  useEffect(() => {
+    if (!conv?.id || !me?.userId) return;
+    // Initial delivered mark for any incoming msgs we haven't tracked yet.
+    const incoming = (msgs as any[]).filter((m) => m.sender_id !== me.userId && !m.deleted_at).map((m) => m.id);
+    if (incoming.length) {
+      deliveredFn({ data: { conversationId: conv.id, messageIds: incoming } }).catch(() => {});
+    }
+    const ch = supabase.channel(`msg-status-${conv.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "message_status" },
+        () => qc.invalidateQueries({ queryKey: ["messages", conv.id] }))
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conv.id}` },
+        (payload: any) => {
+          const m = payload.new;
+          if (m && m.sender_id !== me.userId) {
+            deliveredFn({ data: { conversationId: conv.id, messageIds: [m.id] } }).catch(() => {});
+            // If conversation is open & visible, also mark read.
+            if (document.visibilityState === "visible") {
+              markFn({ data: { conversationId: conv.id } }).catch(() => {});
+            }
+          }
+          qc.invalidateQueries({ queryKey: ["messages", conv.id] });
+        })
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [conv?.id, me?.userId, msgs.length, deliveredFn, markFn, qc]);
+
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   }, [msgs.length]);
+
 
   const send = useMutation({
     mutationFn: () => sendMsgFn({ data: { conversationId: conv.id, kind: "text", content: text } }),
