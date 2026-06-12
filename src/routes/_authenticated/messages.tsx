@@ -438,32 +438,49 @@ function ChatPanel({
     onSuccess: () => qc.invalidateQueries({ queryKey: ["messages", conv.id] }),
   });
 
+  // Unified voice send — same optimistic flow as text.
+  const voiceSendingRef = useRef(false);
+  const sendVoiceMut = useMutation({
+    mutationFn: async (v: { blob: Blob; durationMs: number }) => {
+      const { path, signedUrl } = await voiceUrlFn({ data: { filename: "note.webm" } });
+      await fetch(signedUrl, { method: "PUT", headers: { "Content-Type": "audio/webm" }, body: v.blob });
+      return sendMsgFn({ data: { conversationId: conv.id, kind: "voice", voice_path: path, voice_duration_ms: v.durationMs } });
+    },
+    onMutate: async (v) => {
+      const key = ["messages", conv.id];
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<any[]>(key) ?? [];
+      const optimistic = {
+        id: `tmp-voice-${Date.now()}`,
+        conversation_id: conv.id,
+        sender_id: me?.userId,
+        kind: "voice",
+        voice_signed_url: URL.createObjectURL(v.blob),
+        voice_duration_ms: v.durationMs,
+        created_at: new Date().toISOString(),
+        status: "sending",
+        _optimistic: true,
+      };
+      qc.setQueryData(key, [...prev, optimistic]);
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["messages", conv.id], ctx.prev);
+      notify({ kind: "info", title: "Erreur envoi", body: e?.message ?? "Échec" });
+    },
+    onSettled: () => {
+      voiceSendingRef.current = false;
+      qc.invalidateQueries({ queryKey: ["messages", conv.id] });
+    },
+  });
+
   function handleVoiceComplete(blob: Blob, durationMs: number) {
-    const url = URL.createObjectURL(blob);
-    setVoicePreview({ blob, url, durationMs });
+    if (voiceSendingRef.current) return;
+    voiceSendingRef.current = true;
+    sendVoiceMut.mutate({ blob, durationMs });
   }
   function handleVoiceError(msg: string) {
     notify({ kind: "info", title: "Micro inaccessible", body: msg });
-  }
-  function discardPreview() {
-    if (voicePreview) URL.revokeObjectURL(voicePreview.url);
-    setVoicePreview(null); setPreviewPlaying(false);
-  }
-  function togglePreview() {
-    const el = previewAudioRef.current;
-    if (!el) return;
-    if (previewPlaying) { el.pause(); setPreviewPlaying(false); }
-    else { el.play().then(() => setPreviewPlaying(true)).catch(() => {}); }
-  }
-  async function sendVoice() {
-    if (!voicePreview) return;
-    try {
-      const { path, signedUrl } = await voiceUrlFn({ data: { filename: "note.webm" } });
-      await fetch(signedUrl, { method: "PUT", headers: { "Content-Type": "audio/webm" }, body: voicePreview.blob });
-      await sendMsgFn({ data: { conversationId: conv.id, kind: "voice", voice_path: path, voice_duration_ms: voicePreview.durationMs } });
-      qc.invalidateQueries({ queryKey: ["messages", conv.id] });
-      discardPreview();
-    } catch (e: any) { notify({ kind: "info", title: "Erreur envoi", body: e.message }); }
   }
 
   // ---- Images ----
