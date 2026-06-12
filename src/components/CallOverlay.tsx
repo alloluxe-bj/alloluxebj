@@ -736,20 +736,11 @@ function RemoteAudio({
   onBlocked?: (blocked: boolean) => void;
 }) {
   const ref = useRef<HTMLAudioElement>(null);
-  // Audio-only derived stream — sharing the SAME MediaStream between <video> and
-  // <audio> elements steals the audio pipeline on iOS/Safari (silent video calls).
-  const audioOnlyRef = useRef<MediaStream>(new MediaStream());
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const audioOnly = audioOnlyRef.current;
-    const sync = () => {
-      const wanted = stream.getAudioTracks();
-      wanted.forEach((t) => { if (!audioOnly.getTracks().includes(t)) audioOnly.addTrack(t); });
-      audioOnly.getTracks().forEach((t) => { if (!wanted.includes(t)) audioOnly.removeTrack(t); });
-    };
-    sync();
-    el.srcObject = audioOnly;
+    // Attache directement le MediaStream reçu (créé dans pc.ontrack).
+    el.srcObject = stream;
     el.volume = volume;
     el.muted = false;
     (el as any).playsInline = true;
@@ -763,7 +754,7 @@ function RemoteAudio({
         p.then(() => {
           attempts = 0;
           onBlocked?.(false);
-          const tracks = audioOnly.getAudioTracks();
+          const tracks = stream.getAudioTracks();
           console.log("[call] ✅ audio element playing — tracks=", tracks.length,
             "enabled=", tracks.map((t) => t.enabled),
             "readyState=", tracks.map((t) => t.readyState),
@@ -778,13 +769,7 @@ function RemoteAudio({
     };
     tryPlay();
 
-    const onAdd = (e: any) => {
-      if (e?.track?.kind === "audio") { sync(); attempts = 0; tryPlay(); }
-    };
-    const onRemove = (e: any) => { if (e?.track?.kind === "audio") sync(); };
-    stream.addEventListener("addtrack", onAdd);
-    stream.addEventListener("removetrack", onRemove);
-    audioOnly.getAudioTracks().forEach((t) => {
+    stream.getAudioTracks().forEach((t) => {
       t.onunmute = () => { console.log("[call] remote audio track unmuted"); tryPlay(); };
       t.onended = () => console.warn("[call] remote audio track ended");
     });
@@ -793,8 +778,6 @@ function RemoteAudio({
 
     return () => {
       cancelled = true;
-      stream.removeEventListener("addtrack", onAdd);
-      stream.removeEventListener("removetrack", onRemove);
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [stream, volume, onBlocked]);
