@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Mic, Trash2, Send, Lock, ChevronUp } from "lucide-react";
+import { Mic, Trash2, Send, Pause, Play, Lock } from "lucide-react";
 
 /**
- * WhatsApp-style voice recorder.
+ * Voice recorder — inline, no overlays.
  *
- *  Gestures (pointer events — works on touch + mouse):
- *   - Press & hold mic            → push-to-talk, release to finalize
- *   - Quick tap (<280ms, no drag) → lock recording (hands-free)
- *   - Slide LEFT while holding    → cancel
- *   - Slide UP while holding      → lock (hands-free)
+ * Gestures (pointer events):
+ *  - Press & hold mic            → push-to-talk, release to finalize
+ *  - Quick tap (<280ms, no drag) → lock recording (hands-free)
+ *  - Slide LEFT  (>90px)         → cancel on release
+ *  - Slide UP    (>70px)         → lock (hands-free)
  *
- *  Emits the recorded blob + duration via onComplete. Parent shows the
- *  preview / send UI it already has (unchanged), so audio playback stack
- *  stays untouched.
+ * While recording, the component renders a compact inline bar with:
+ *   [cancel] [● timer] [mini waveform] [pause/resume] [send]
+ * It never paints an overlay above sibling controls.
  */
 type Props = {
   onComplete: (blob: Blob, durationMs: number) => void;
@@ -20,27 +20,28 @@ type Props = {
   disabled?: boolean;
 };
 
-const CANCEL_THRESHOLD = 90;   // px to the left → cancel
-const LOCK_THRESHOLD = 70;     // px upward     → lock
-const TAP_MAX_MS = 280;        // shorter press → tap-to-lock
-const TAP_MAX_DRAG = 8;        // px
+const CANCEL_THRESHOLD = 90;
+const LOCK_THRESHOLD = 70;
+const TAP_MAX_MS = 280;
+const TAP_MAX_DRAG = 8;
+const BARS = 22;
 
 export function VoiceRecorder({ onComplete, onError, disabled }: Props) {
-  const [state, setState] = useState<"idle" | "recording" | "locked" | "canceling">("idle");
+  const [state, setState] = useState<"idle" | "recording" | "locked" | "paused">("idle");
   const [elapsed, setElapsed] = useState(0);
-  const [levels, setLevels] = useState<number[]>(() => Array(28).fill(0.05));
-  const [dragX, setDragX] = useState(0);
-  const [dragY, setDragY] = useState(0);
+  const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0.05));
 
   const recRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const startRef = useRef(0);
+  const accumRef = useRef(0); // ms accumulated before current run (for pause)
+  const runStartRef = useRef(0);
   const tickRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   const acRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
-  const pointerStart = useRef<{ x: number; y: number; t: number } | null>(null);
+  const pointerStart = useRef<{ x: number; y: number; t: number; dx: number; dy: number } | null>(null);
   const lockedRef = useRef(false);
   const cancelRef = useRef(false);
   const stateRef = useRef(state);
@@ -60,8 +61,9 @@ export function VoiceRecorder({ onComplete, onError, disabled }: Props) {
     lockedRef.current = false;
     cancelRef.current = false;
     pointerStart.current = null;
-    setDragX(0); setDragY(0); setElapsed(0);
-    setLevels(Array(28).fill(0.05));
+    accumRef.current = 0;
+    setElapsed(0);
+    setLevels(Array(BARS).fill(0.05));
   }, []);
 
   useEffect(() => cleanup, [cleanup]);
@@ -83,7 +85,6 @@ export function VoiceRecorder({ onComplete, onError, disabled }: Props) {
         const a = analyserRef.current;
         if (!a) return;
         a.getByteTimeDomainData(buf);
-        // RMS level for current frame
         let sum = 0;
         for (let i = 0; i < buf.length; i++) {
           const v = (buf[i] - 128) / 128;
@@ -100,9 +101,11 @@ export function VoiceRecorder({ onComplete, onError, disabled }: Props) {
       };
       rafRef.current = requestAnimationFrame(loop);
     } catch {
-      /* meter is best-effort */
+      /* best-effort */
     }
   };
+
+  const totalElapsed = () => accumRef.current + (runStartRef.current ? Date.now() - runStartRef.current : 0);
 
   const startRecording = async () => {
     if (disabled) return;
@@ -118,7 +121,7 @@ export function VoiceRecorder({ onComplete, onError, disabled }: Props) {
       chunksRef.current = [];
       mr.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
       mr.onstop = () => {
-        const duration = Date.now() - startRef.current;
+        const duration = totalElapsed();
         const wasCancel = cancelRef.current;
         const blob = new Blob(chunksRef.current, { type: mime || "audio/webm" });
         cleanup();
@@ -130,9 +133,11 @@ export function VoiceRecorder({ onComplete, onError, disabled }: Props) {
       mr.start(100);
       recRef.current = mr;
       startRef.current = Date.now();
+      runStartRef.current = Date.now();
+      accumRef.current = 0;
       setState("recording");
       tickRef.current = window.setInterval(() => {
-        setElapsed(Date.now() - startRef.current);
+        setElapsed(totalElapsed());
       }, 100);
       startMeter(stream);
     } catch (e: unknown) {
@@ -145,53 +150,65 @@ export function VoiceRecorder({ onComplete, onError, disabled }: Props) {
 
   const stopRecording = (cancel = false) => {
     cancelRef.current = cancel;
-    try { recRef.current?.stop(); } catch { /* noop */ }
+    try {
+      // Resume if paused so onstop fires reliably with final chunk
+      if (recRef.current && recRef.current.state === "paused") recRef.current.resume();
+      recRef.current?.stop();
+    } catch { /* noop */ }
   };
 
-  // ----- Pointer gesture handling -----
+  const togglePause = () => {
+    const mr = recRef.current;
+    if (!mr) return;
+    if (mr.state === "recording") {
+      try { mr.pause(); } catch { return; }
+      accumRef.current += Date.now() - runStartRef.current;
+      runStartRef.current = 0;
+      if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = null; }
+      setState("paused");
+    } else if (mr.state === "paused") {
+      try { mr.resume(); } catch { return; }
+      runStartRef.current = Date.now();
+      if (streamRef.current && !rafRef.current) startMeter(streamRef.current);
+      setState(lockedRef.current ? "locked" : "recording");
+    }
+  };
+
+  // ----- Pointer gesture handling on the mic button (idle only) -----
   const onPointerDown = (e: React.PointerEvent) => {
     if (disabled || state !== "idle") return;
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    pointerStart.current = { x: e.clientX, y: e.clientY, t: Date.now() };
+    pointerStart.current = { x: e.clientX, y: e.clientY, t: Date.now(), dx: 0, dy: 0 };
     void startRecording();
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (!pointerStart.current || lockedRef.current) return;
-    if (stateRef.current !== "recording" && stateRef.current !== "canceling") return;
+    if (stateRef.current !== "recording") return;
     const dx = e.clientX - pointerStart.current.x;
     const dy = e.clientY - pointerStart.current.y;
-    setDragX(Math.min(0, dx));
-    setDragY(Math.min(0, dy));
-    if (dx < -CANCEL_THRESHOLD) {
-      // commit cancel on release
-      setState("canceling");
-    } else if (stateRef.current === "canceling" && dx > -CANCEL_THRESHOLD) {
-      setState("recording");
-    }
+    pointerStart.current.dx = dx;
+    pointerStart.current.dy = dy;
     if (dy < -LOCK_THRESHOLD) {
       lockedRef.current = true;
       setState("locked");
-      setDragX(0); setDragY(0);
     }
   };
 
   const onPointerUp = () => {
-    if (lockedRef.current) return; // locked: only buttons stop it
+    if (lockedRef.current) return;
     const start = pointerStart.current;
     pointerStart.current = null;
     if (!start) return;
     const dt = Date.now() - start.t;
-    const moved = Math.abs(dragX) + Math.abs(dragY);
-    if (stateRef.current === "canceling") {
+    const moved = Math.abs(start.dx) + Math.abs(start.dy);
+    if (start.dx < -CANCEL_THRESHOLD) {
       stopRecording(true);
       return;
     }
-    // Quick tap with almost no movement → switch to locked
     if (dt < TAP_MAX_MS && moved < TAP_MAX_DRAG) {
       lockedRef.current = true;
       setState("locked");
-      setDragX(0); setDragY(0);
       return;
     }
     stopRecording(false);
@@ -213,7 +230,7 @@ export function VoiceRecorder({ onComplete, onError, disabled }: Props) {
         onPointerUp={onPointerUp}
         onPointerCancel={() => { if (!lockedRef.current) stopRecording(true); }}
         disabled={disabled}
-        title="Maintenir pour enregistrer · Glisser ⬆ pour bloquer · ⬅ pour annuler"
+        title="Tap pour bloquer · Maintenir pour parler"
         className="w-10 h-10 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-accent active:scale-95 transition disabled:opacity-50 touch-none select-none"
       >
         <Mic className="w-5 h-5" />
@@ -221,71 +238,58 @@ export function VoiceRecorder({ onComplete, onError, disabled }: Props) {
     );
   }
 
-  // Recording / canceling / locked — full-width overlay replaces the input row
-  const isCancel = state === "canceling";
-  const isLocked = state === "locked";
+  const isPaused = state === "paused";
+  const isLocked = state === "locked" || isPaused;
 
+  // Inline compact bar — replaces only the mic slot, never overlays other controls
   return (
-    <div
-      className="absolute inset-0 z-20 flex items-center gap-3 px-3 bg-card border-t animate-fade-in select-none"
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={() => { if (!lockedRef.current) stopRecording(true); }}
-    >
-      {/* Left: cancel (trash icon) */}
+    <div className="flex items-center gap-1.5 rounded-full bg-muted/70 px-2 py-1 border">
       <button
         type="button"
         onClick={() => stopRecording(true)}
-        className={`w-10 h-10 rounded-full inline-flex items-center justify-center ${
-          isCancel ? "bg-destructive text-destructive-foreground scale-110" : "text-muted-foreground hover:bg-accent"
-        } transition`}
+        className="w-8 h-8 rounded-full inline-flex items-center justify-center text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition"
         title="Annuler"
       >
-        <Trash2 className="w-5 h-5" />
+        <Trash2 className="w-4 h-4" />
       </button>
 
-      {/* Middle: pulsing red dot, timer, live waveform */}
-      <div className="flex-1 flex items-center gap-2 min-w-0">
-        <span className="w-2.5 h-2.5 rounded-full bg-destructive animate-pulse shrink-0" />
-        <span className="text-sm tabular-nums w-12 shrink-0">{fmt(elapsed)}</span>
-        <div className="flex-1 flex items-center justify-center gap-[2px] h-8 min-w-0 overflow-hidden">
-          {levels.map((v, i) => (
-            <span
-              key={i}
-              style={{ height: `${Math.max(8, v * 100)}%` }}
-              className="w-[3px] rounded-full bg-primary transition-[height] duration-75"
-            />
-          ))}
-        </div>
+      <span
+        className={`w-2 h-2 rounded-full bg-destructive shrink-0 ${isPaused ? "" : "animate-pulse"}`}
+        aria-hidden
+      />
+      <span className="text-xs tabular-nums w-10 shrink-0 text-foreground/80">{fmt(elapsed)}</span>
+
+      <div className="flex items-center gap-[2px] h-6 w-20 sm:w-28 overflow-hidden">
+        {levels.map((v, i) => (
+          <span
+            key={i}
+            style={{ height: `${Math.max(10, v * 100)}%` }}
+            className={`w-[2px] rounded-full ${isPaused ? "bg-muted-foreground/50" : "bg-primary"} transition-[height] duration-75`}
+          />
+        ))}
       </div>
 
-      {/* Right: state-dependent control */}
-      {isLocked ? (
-        <>
-          <div className="flex items-center gap-1 text-xs text-muted-foreground px-2">
-            <Lock className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Bloqué</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => stopRecording(false)}
-            className="w-11 h-11 rounded-full bg-primary text-primary-foreground inline-flex items-center justify-center shadow-md active:scale-95 transition"
-            title="Envoyer"
-          >
-            <Send className="w-5 h-5" />
-          </button>
-        </>
-      ) : (
-        <div
-          className="flex flex-col items-center gap-1 text-[10px] text-muted-foreground"
-          style={{ transform: `translate(${dragX * 0.4}px, ${dragY * 0.4}px)` }}
-        >
-          <ChevronUp className="w-4 h-4 animate-bounce" />
-          <span className="whitespace-nowrap">
-            {isCancel ? "Relâcher pour annuler" : "↑ bloquer  ·  ← annuler"}
-          </span>
-        </div>
+      {isLocked && (
+        <Lock className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden />
       )}
+
+      <button
+        type="button"
+        onClick={togglePause}
+        className="w-8 h-8 rounded-full inline-flex items-center justify-center text-muted-foreground hover:bg-accent transition"
+        title={isPaused ? "Reprendre" : "Pause"}
+      >
+        {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => stopRecording(false)}
+        className="w-9 h-9 rounded-full bg-primary text-primary-foreground inline-flex items-center justify-center shadow active:scale-95 transition"
+        title="Envoyer"
+      >
+        <Send className="w-4 h-4" />
+      </button>
     </div>
   );
 }
