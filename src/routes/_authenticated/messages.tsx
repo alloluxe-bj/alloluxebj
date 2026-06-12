@@ -706,11 +706,7 @@ function ChatPanel({
             placeholder={editingId ? "Modifier…" : "Message"}
             onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) (editingId ? editMut : send).mutate(); }}
           />
-          {recording ? (
-            <Button size="icon" variant="destructive" onClick={stopRec} title="Arrêter"><Square className="w-4 h-4" /></Button>
-          ) : (
-            <Button size="icon" variant="ghost" onClick={startRec} title="Enregistrer"><Mic className="w-4 h-4" /></Button>
-          )}
+          <VoiceRecorder onComplete={handleVoiceComplete} onError={handleVoiceError} />
           <Button size="icon" disabled={!text.trim()} onClick={() => (editingId ? editMut : send).mutate()}>
             <Send className="w-4 h-4" />
           </Button>
