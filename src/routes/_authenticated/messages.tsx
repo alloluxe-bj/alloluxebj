@@ -736,10 +736,15 @@ function ChatPanel({
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={editingId ? "Modifier…" : "Message"}
-            onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) (editingId ? editMut : send).mutate(); }}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doSend(); } }}
           />
           <VoiceRecorder onComplete={handleVoiceComplete} onError={handleVoiceError} />
-          <Button size="icon" disabled={!text.trim()} onClick={() => (editingId ? editMut : send).mutate()}>
+          <Button
+            size="icon"
+            disabled={!text.trim() || send.isPending || editMut.isPending}
+            onClick={doSend}
+            className={send.isPending || editMut.isPending ? "opacity-60" : ""}
+          >
             <Send className="w-4 h-4" />
           </Button>
         </div>
