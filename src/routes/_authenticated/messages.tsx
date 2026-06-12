@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
-  Send, Mic, Square, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X, Play, Pause,
+  Send, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X, Play, Pause,
   Users, PhoneMissed, PhoneCall, PhoneIncoming, PhoneOutgoing, Image as ImageIcon, Smile,
   Check, CheckCheck,
 } from "lucide-react";
@@ -21,6 +21,7 @@ import { notify } from "@/lib/notify";
 import { startOutgoingCall } from "@/components/GlobalCallProvider";
 import { formatLastSeen as formatLastSeenInline } from "@/components/Presence";
 import { VoicePlayer, ImageBubble, StickerBubble, StickerPicker } from "@/components/ChatMedia";
+import { VoiceRecorder } from "@/components/VoiceRecorder";
 
 export const Route = createFileRoute("/_authenticated/messages")({
   ssr: false,
@@ -336,15 +337,11 @@ function ChatPanel({
 
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [recording, setRecording] = useState(false);
   const [voicePreview, setVoicePreview] = useState<{ blob: Blob; url: string; durationMs: number } | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [imagePreviews, setImagePreviews] = useState<{ file: File; url: string }[]>([]);
   const [showStickers, setShowStickers] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
-  const recRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const recStartRef = useRef<number>(0);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -408,28 +405,13 @@ function ChatPanel({
     onSuccess: () => qc.invalidateQueries({ queryKey: ["messages", conv.id] }),
   });
 
-  async function startRec() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream, { mimeType: "audio/webm" });
-      chunksRef.current = [];
-      mr.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
-      mr.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
-        const duration = Date.now() - recStartRef.current;
-        const url = URL.createObjectURL(blob);
-        setVoicePreview({ blob, url, durationMs: duration });
-      };
-      mr.start();
-      recRef.current = mr;
-      recStartRef.current = Date.now();
-      setRecording(true);
-    } catch (e: any) {
-      notify({ kind: "info", title: "Micro inaccessible", body: e.message });
-    }
+  function handleVoiceComplete(blob: Blob, durationMs: number) {
+    const url = URL.createObjectURL(blob);
+    setVoicePreview({ blob, url, durationMs });
   }
-  function stopRec() { try { recRef.current?.stop(); } catch {} setRecording(false); }
+  function handleVoiceError(msg: string) {
+    notify({ kind: "info", title: "Micro inaccessible", body: msg });
+  }
   function discardPreview() {
     if (voicePreview) URL.revokeObjectURL(voicePreview.url);
     setVoicePreview(null); setPreviewPlaying(false);
@@ -720,11 +702,7 @@ function ChatPanel({
             placeholder={editingId ? "Modifier…" : "Message"}
             onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) (editingId ? editMut : send).mutate(); }}
           />
-          {recording ? (
-            <Button size="icon" variant="destructive" onClick={stopRec} title="Arrêter"><Square className="w-4 h-4" /></Button>
-          ) : (
-            <Button size="icon" variant="ghost" onClick={startRec} title="Enregistrer"><Mic className="w-4 h-4" /></Button>
-          )}
+          <VoiceRecorder onComplete={handleVoiceComplete} onError={handleVoiceError} />
           <Button size="icon" disabled={!text.trim()} onClick={() => (editingId ? editMut : send).mutate()}>
             <Send className="w-4 h-4" />
           </Button>
