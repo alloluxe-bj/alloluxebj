@@ -106,6 +106,7 @@ export async function createMesh(opts: {
   callId: string;
   sendSignal: (toUser: string, payload: SignalPayload) => Promise<void> | void;
   onRemoteUpdate: () => void;
+  onVideoUpgrade?: (fromUserId: string) => void;
 }): Promise<MeshHandle> {
   let facing: "user" | "environment" = "user";
   // Quality audio constraints — essential for call clarity over mobile networks.
