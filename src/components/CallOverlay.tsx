@@ -678,7 +678,10 @@ function ParticipantCardWrapper({
 }) {
   const stream = card.isMe ? (mesh?.localStream ?? null) : (mesh?.getRemoteStream(card.id) ?? null);
   const speaking = useSpeakingDetector(stream);
-  const videoEnabled = kind === "video" && (!card.isMe || !videoOff);
+  // Render video whenever the stream actually has an enabled video track — this
+  // makes audio→video upgrades and screen shares appear without restarting the call.
+  const hasVideoTrack = !!stream && stream.getVideoTracks().some((t) => t.enabled);
+  const videoEnabled = hasVideoTrack && (!card.isMe || !videoOff);
   return (
     <div className="contents">
       {/* If me, also wire local <video> ref for the existing autoplay logic */}
