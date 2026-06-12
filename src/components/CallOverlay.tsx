@@ -108,6 +108,8 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   // When play() is blocked by autoplay policy, we surface a "tap to enable" banner.
   const [audioBlocked, setAudioBlocked] = useState(false);
+  // Prompt shown to the receiver when a remote peer activates their camera mid-call.
+  const [upgradePrompt, setUpgradePrompt] = useState<{ fromUserId: string; name: string } | null>(null);
 
   // Ringtone
   useEffect(() => {
@@ -212,7 +214,10 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
           onRemoteUpdate: refresh,
           onVideoUpgrade: (fromUserId) => {
             const p = participants.find((p) => p.user_id === fromUserId);
-            notify({ kind: "info", title: "📹 Caméra activée", body: `${p?.name ?? "Un participant"} a activé sa caméra` });
+            const name = p?.name ?? "Un participant";
+            // If we already have video on, no need to prompt — just refresh UI.
+            if (meshRef.current?.hasVideo()) { refresh(); return; }
+            setUpgradePrompt({ fromUserId, name });
             refresh();
           },
         });
@@ -507,6 +512,35 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
                 <button key={c.id} onClick={() => invite(c.id)}
                   className="w-full text-left p-3 rounded-lg hover:bg-accent">{c.name}</button>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {upgradePrompt && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">
+          <div className="bg-card text-card-foreground rounded-xl shadow-2xl max-w-sm w-full p-6 space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold">📹 {upgradePrompt.name} a activé la vidéo</h2>
+              <p className="text-sm text-muted-foreground">Voulez-vous rejoindre l'appel vidéo en activant votre caméra ?</p>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <Button variant="outline" onClick={() => setUpgradePrompt(null)}>Refuser</Button>
+              <Button
+                onClick={async () => {
+                  const prompt = upgradePrompt;
+                  setUpgradePrompt(null);
+                  try {
+                    await meshRef.current?.enableVideo();
+                    refresh();
+                    notify({ kind: "info", title: "Caméra activée", body: `Vous avez rejoint l'appel vidéo de ${prompt.name}` });
+                  } catch (e: any) {
+                    notify({ kind: "info", title: "Caméra", body: e?.message || "Activation impossible" });
+                  }
+                }}
+              >
+                Accepter
+              </Button>
             </div>
           </div>
         </div>
