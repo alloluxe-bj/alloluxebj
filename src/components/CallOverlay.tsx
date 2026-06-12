@@ -565,7 +565,10 @@ function ParticipantCard({
       style={{ animation: speaking ? "pulse 1.4s ease-in-out infinite" : undefined }}
     >
       {videoEnabled && stream && stream.getVideoTracks().some((t) => t.enabled) ? (
-        <video ref={videoRef} autoPlay playsInline muted={isMe} className="w-full h-full object-cover" />
+        // Always mute the <video> element — audio is handled by a dedicated <RemoteAudio>
+        // sink in the parent. Without muted, the <video> would replay the remote stream's
+        // audio in parallel (double audio) AND its autoplay can be blocked by the browser.
+        <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
       ) : (
         <div className="absolute inset-0 flex items-center justify-center">
           <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center text-3xl font-bold shadow-2xl ${speaking ? "bg-emerald-500/30" : "bg-white/10"} backdrop-blur`}>
