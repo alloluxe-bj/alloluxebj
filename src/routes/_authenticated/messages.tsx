@@ -726,43 +726,31 @@ function ChatPanel({
         </div>
       )}
 
-      {voicePreview ? (
-        <div className="p-2 border-t flex items-center gap-2 bg-secondary/30">
-          <Button size="icon" variant="ghost" onClick={togglePreview}>
-            {previewPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          </Button>
-          <audio ref={previewAudioRef} src={voicePreview.url} onEnded={() => setPreviewPlaying(false)} className="hidden" />
-          <div className="flex-1 text-sm">🎤 Note vocale · {(voicePreview.durationMs / 1000).toFixed(1)}s</div>
-          <Button size="icon" variant="destructive" onClick={discardPreview} title="Supprimer"><Trash2 className="w-4 h-4" /></Button>
-          <Button size="icon" onClick={sendVoice} title="Envoyer"><Send className="w-4 h-4" /></Button>
-        </div>
-      ) : (
-        <div className="relative p-2 border-t flex items-center gap-1 bg-card">
-          <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={onPickImages} />
-          <Button size="icon" variant="ghost" title="Photo" onClick={() => imageInputRef.current?.click()}>
-            <ImageIcon className="w-5 h-5" />
-          </Button>
-          <Button size="icon" variant="ghost" title="Sticker" onClick={() => setShowStickers((v) => !v)}>
-            <Smile className="w-5 h-5" />
-          </Button>
-          {showStickers && <StickerPicker onPick={(s) => sendSticker(s.emoji)} onClose={() => setShowStickers(false)} />}
-          <Input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={editingId ? "Modifier…" : "Message"}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doSend(); } }}
-          />
-          <VoiceRecorder onComplete={handleVoiceComplete} onError={handleVoiceError} />
-          <Button
-            size="icon"
-            disabled={!text.trim() || send.isPending || editMut.isPending}
-            onClick={doSend}
-            className={send.isPending || editMut.isPending ? "opacity-60" : ""}
-          >
-            <Send className="w-4 h-4" />
-          </Button>
-        </div>
-      )}
+      <div className="relative p-2 border-t flex items-center gap-1 bg-card">
+        <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={onPickImages} />
+        <Button size="icon" variant="ghost" title="Photo" onClick={() => imageInputRef.current?.click()}>
+          <ImageIcon className="w-5 h-5" />
+        </Button>
+        <Button size="icon" variant="ghost" title="Sticker" onClick={() => setShowStickers((v) => !v)}>
+          <Smile className="w-5 h-5" />
+        </Button>
+        {showStickers && <StickerPicker onPick={(s) => sendSticker(s.emoji)} onClose={() => setShowStickers(false)} />}
+        <Input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={editingId ? "Modifier…" : "Message"}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doSend(); } }}
+        />
+        <VoiceRecorder onComplete={handleVoiceComplete} onError={handleVoiceError} />
+        <Button
+          size="icon"
+          disabled={!text.trim() || send.isPending || editMut.isPending}
+          onClick={doSend}
+          className={send.isPending || editMut.isPending ? "opacity-60" : ""}
+        >
+          <Send className="w-4 h-4" />
+        </Button>
+      </div>
     </div>
   );
 }
