@@ -291,10 +291,11 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
     }
   }
   async function toggleSpeaker() {
-    // The volume prop on each <RemoteAudio> reacts to `speaker` state below.
-    // setSinkId() output-device selection requires explicit user permission and is
-    // unreliable on mobile — we rely on volume toggle which works everywhere.
     setSpeaker((s) => !s);
+  }
+  async function enableVideoUpgrade() {
+    try { await meshRef.current?.enableVideo(); refresh(); }
+    catch (e: any) { notify({ kind: "info", title: "Caméra", body: e?.message || "Activation impossible" }); }
   }
 
   function toggleRecord() {
