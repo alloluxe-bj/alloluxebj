@@ -214,7 +214,10 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
           onRemoteUpdate: refresh,
           onVideoUpgrade: (fromUserId) => {
             const p = participants.find((p) => p.user_id === fromUserId);
-            notify({ kind: "info", title: "📹 Caméra activée", body: `${p?.name ?? "Un participant"} a activé sa caméra` });
+            const name = p?.name ?? "Un participant";
+            // If we already have video on, no need to prompt — just refresh UI.
+            if (meshRef.current?.hasVideo()) { refresh(); return; }
+            setUpgradePrompt({ fromUserId, name });
             refresh();
           },
         });
