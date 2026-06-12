@@ -340,6 +340,28 @@ export const sendMessage = createServerFn({ method: "POST" })
     if (data.kind === "voice" && !data.voice_path) throw new Error("Note vocale manquante");
     if (data.kind === "image" && !data.media_path) throw new Error("Image manquante");
     if (data.kind === "sticker" && !data.content && !data.media_path) throw new Error("Sticker manquant");
+
+    // Server-side dedup: ignore identical send from same user in last 3s.
+    const since = new Date(Date.now() - 3000).toISOString();
+    const { data: recent } = await (supabase as any)
+      .from("messages")
+      .select("id,kind,content,voice_url,media_url,created_at")
+      .eq("conversation_id", data.conversationId)
+      .eq("sender_id", userId)
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    const last = recent?.[0];
+    if (last && last.kind === data.kind) {
+      const sameText = data.kind === "text" && last.content === data.content?.trim();
+      const sameSticker = data.kind === "sticker" && last.content === (data.content ?? null);
+      const sameVoice = data.kind === "voice" && last.voice_url === data.voice_path;
+      const sameImage = data.kind === "image" && last.media_url === data.media_path;
+      if (sameText || sameSticker || sameVoice || sameImage) {
+        return { id: last.id, created_at: last.created_at };
+      }
+    }
+
     const { data: m, error } = await supabase.from("messages").insert({
       conversation_id: data.conversationId,
       sender_id: userId,

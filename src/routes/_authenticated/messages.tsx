@@ -391,9 +391,45 @@ function ChatPanel({
 
 
   const send = useMutation({
-    mutationFn: () => sendMsgFn({ data: { conversationId: conv.id, kind: "text", content: text } }),
-    onSuccess: () => { setText(""); qc.invalidateQueries({ queryKey: ["messages", conv.id] }); },
+    mutationFn: (payload: string) => sendMsgFn({ data: { conversationId: conv.id, kind: "text", content: payload } }),
+    onMutate: async (payload: string) => {
+      const key = ["messages", conv.id];
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<any[]>(key) ?? [];
+      const optimistic = {
+        id: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        conversation_id: conv.id,
+        sender_id: me?.userId,
+        kind: "text",
+        content: payload,
+        created_at: new Date().toISOString(),
+        status: "sent",
+        _optimistic: true,
+      };
+      qc.setQueryData(key, [...prev, optimistic]);
+      return { prev };
+    },
+    onError: (_e, _v, ctx) => { if (ctx?.prev) qc.setQueryData(["messages", conv.id], ctx.prev); },
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["messages", conv.id] }); },
   });
+
+  // Guard against double-fire (rapid taps, Enter+click race).
+  const sendingRef = useRef(false);
+  const doSend = () => {
+    if (sendingRef.current) return;
+    const value = text.trim();
+    if (!value) return;
+    if (editingId) {
+      if (editMut.isPending) return;
+      sendingRef.current = true;
+      editMut.mutate(undefined, { onSettled: () => { sendingRef.current = false; } });
+      return;
+    }
+    if (send.isPending) return;
+    sendingRef.current = true;
+    setText(""); // instant UI clear
+    send.mutate(value, { onSettled: () => { sendingRef.current = false; } });
+  };
 
   const editMut = useMutation({
     mutationFn: () => editFn({ data: { id: editingId!, content: text } }),
@@ -700,10 +736,15 @@ function ChatPanel({
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={editingId ? "Modifier…" : "Message"}
-            onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) (editingId ? editMut : send).mutate(); }}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doSend(); } }}
           />
           <VoiceRecorder onComplete={handleVoiceComplete} onError={handleVoiceError} />
-          <Button size="icon" disabled={!text.trim()} onClick={() => (editingId ? editMut : send).mutate()}>
+          <Button
+            size="icon"
+            disabled={!text.trim() || send.isPending || editMut.isPending}
+            onClick={doSend}
+            className={send.isPending || editMut.isPending ? "opacity-60" : ""}
+          >
             <Send className="w-4 h-4" />
           </Button>
         </div>
