@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
   listConversations, openDirectConversation, openGroupConversation, listContacts,
-  listMessages, sendMessage, editMessage, deleteMessage, markRead,
+  listMessages, sendMessage, editMessage, deleteMessage, markRead, markDelivered,
   getVoiceUploadUrl, getChatMediaUploadUrl, hideConversation,
 } from "@/lib/messaging.functions";
 import { getMe } from "@/lib/auth.functions";
@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   Send, Mic, Square, Phone, Video, Trash2, Pencil, Plus, ArrowLeft, X, Play, Pause,
   Users, PhoneMissed, PhoneCall, PhoneIncoming, PhoneOutgoing, Image as ImageIcon, Smile,
+  Check, CheckCheck,
 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { startOutgoingCall } from "@/components/GlobalCallProvider";
