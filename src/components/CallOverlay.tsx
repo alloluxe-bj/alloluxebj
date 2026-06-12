@@ -468,20 +468,7 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
                 {videoOff ? <VideoOff /> : <Video />}
               </Button>
             )}
-            {/* Enable camera mid-call (audio→video upgrade) */}
-            {call.kind === "audio" && !meshRef.current?.hasVideo() && (
-              <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={enableVideoUpgrade} title="Activer la caméra">
-                <Video />
-              </Button>
-            )}
-            {(call.kind === "video" || meshRef.current?.hasVideo()) && !screenSharing && (
-              <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={flipCamera} title="Changer de caméra">
-                <SwitchCamera />
-              </Button>
-            )}
-            <Button size="icon" variant={screenSharing ? "default" : "secondary"} className="rounded-full w-12 h-12" onClick={toggleScreenShare} title={screenSharing ? "Arrêter le partage" : "Partager l'écran"}>
-              {screenSharing ? <MonitorOff /> : <MonitorUp />}
-            </Button>
+            {/* Vidéo / caméra / partage d'écran : désactivés (version audio-only). */}
             <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={openAdd} title="Ajouter">
               <UserPlus />
             </Button>
