@@ -131,22 +131,54 @@ export async function createMesh(opts: {
     const stream = new MediaStream();
     localStream.getTracks().forEach((t) => {
       const sender = pc.addTrack(t, localStream);
-      logCall("addTrack →", remoteUserId, t.kind, "enabled=", t.enabled, "sender?", !!sender);
+      if (t.kind === "audio") {
+        console.log("[call] ✅ audio track sent →", remoteUserId,
+          "enabled=", t.enabled, "readyState=", t.readyState, "muted=", t.muted,
+          "sender?", !!sender);
+      } else {
+        logCall("addTrack →", remoteUserId, t.kind, "enabled=", t.enabled);
+      }
     });
     pc.ontrack = (e) => {
-      logCall("ontrack ←", remoteUserId, e.track.kind, "streams=", e.streams.length);
-      e.streams[0].getTracks().forEach((t) => {
-        if (!stream.getTracks().includes(t)) stream.addTrack(t);
+      const t = e.track;
+      if (t.kind === "audio") {
+        console.log("[call] ✅ audio track received ←", remoteUserId,
+          "enabled=", t.enabled, "readyState=", t.readyState, "muted=", t.muted,
+          "streams=", e.streams.length);
+      } else {
+        logCall("ontrack ←", remoteUserId, t.kind, "streams=", e.streams.length);
+      }
+      e.streams[0].getTracks().forEach((tr) => {
+        if (!stream.getTracks().includes(tr)) stream.addTrack(tr);
       });
-      // Some browsers (Safari) require explicit unmute
-      e.track.onunmute = () => logCall("remote track unmuted", remoteUserId, e.track.kind);
+      t.onunmute = () => console.log("[call] remote", t.kind, "track unmuted ←", remoteUserId,
+        "enabled=", t.enabled, "readyState=", t.readyState);
+      t.onmute = () => console.warn("[call] remote", t.kind, "track muted ←", remoteUserId);
+      t.onended = () => console.warn("[call] remote", t.kind, "track ended ←", remoteUserId);
       opts.onRemoteUpdate();
     };
     pc.onicecandidate = (e) => {
       if (e.candidate) opts.sendSignal(remoteUserId, { type: "ice", candidate: e.candidate.toJSON() });
     };
-    pc.oniceconnectionstatechange = () => logCall("iceState", remoteUserId, pc.iceConnectionState);
-    pc.onconnectionstatechange = () => logCall("connState", remoteUserId, pc.connectionState);
+    pc.oniceconnectionstatechange = () => {
+      const s = pc.iceConnectionState;
+      console.log("[call] iceConnectionState", remoteUserId, "=", s);
+      if (s === "connected" || s === "completed") {
+        console.log("[call] ✅ ICE transport up with", remoteUserId);
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      const s = pc.connectionState;
+      console.log("[call] connectionState", remoteUserId, "=", s);
+      if (s === "connected") {
+        console.log("[call] ✅ peer connection connected with", remoteUserId);
+        // Dump receiver track state once the transport is up
+        pc.getReceivers().forEach((r) => {
+          if (r.track) console.log("[call]   receiver", r.track.kind,
+            "enabled=", r.track.enabled, "readyState=", r.track.readyState, "muted=", r.track.muted);
+        });
+      }
+    };
     peers.set(remoteUserId, { pc, stream });
     return pc;
   }
