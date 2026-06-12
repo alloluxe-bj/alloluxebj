@@ -451,12 +451,19 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
             <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={toggleSpeaker} title="Haut-parleur">
               {speaker ? <Volume2 /> : <VolumeX />}
             </Button>
-            {call.kind === "video" && (
+            {/* Video toggle: works for video calls AND for audio calls after enabling camera */}
+            {(call.kind === "video" || meshRef.current?.hasVideo()) && (
               <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={toggleVideo} title="Vidéo">
                 {videoOff ? <VideoOff /> : <Video />}
               </Button>
             )}
-            {call.kind === "video" && !screenSharing && (
+            {/* Enable camera mid-call (audio→video upgrade) */}
+            {call.kind === "audio" && !meshRef.current?.hasVideo() && (
+              <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={enableVideoUpgrade} title="Activer la caméra">
+                <Video />
+              </Button>
+            )}
+            {(call.kind === "video" || meshRef.current?.hasVideo()) && !screenSharing && (
               <Button size="icon" variant="secondary" className="rounded-full w-12 h-12" onClick={flipCamera} title="Changer de caméra">
                 <SwitchCamera />
               </Button>
