@@ -516,6 +516,35 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
           </div>
         </div>
       )}
+
+      {upgradePrompt && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">
+          <div className="bg-card text-card-foreground rounded-xl shadow-2xl max-w-sm w-full p-6 space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold">📹 {upgradePrompt.name} a activé la vidéo</h2>
+              <p className="text-sm text-muted-foreground">Voulez-vous rejoindre l'appel vidéo en activant votre caméra ?</p>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <Button variant="outline" onClick={() => setUpgradePrompt(null)}>Refuser</Button>
+              <Button
+                onClick={async () => {
+                  const prompt = upgradePrompt;
+                  setUpgradePrompt(null);
+                  try {
+                    await meshRef.current?.enableVideo();
+                    refresh();
+                    notify({ kind: "info", title: "Caméra activée", body: `Vous avez rejoint l'appel vidéo de ${prompt.name}` });
+                  } catch (e: any) {
+                    notify({ kind: "info", title: "Caméra", body: e?.message || "Activation impossible" });
+                  }
+                }}
+              >
+                Accepter
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
