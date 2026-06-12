@@ -106,6 +106,7 @@ export async function createMesh(opts: {
   callId: string;
   sendSignal: (toUser: string, payload: SignalPayload) => Promise<void> | void;
   onRemoteUpdate: () => void;
+  onVideoUpgrade?: (fromUserId: string) => void;
 }): Promise<MeshHandle> {
   let facing: "user" | "environment" = "user";
   // Quality audio constraints — essential for call clarity over mobile networks.
@@ -208,11 +209,22 @@ export async function createMesh(opts: {
     let entry = peers.get(from);
     if (!entry) { mkPeer(from); entry = peers.get(from)!; }
     const pc = entry.pc;
+    // Custom non-SDP signal: peer activated their camera mid-call.
+    if ((payload as any).type === "video-upgrade") {
+      console.log("[call] 📹 remote video-upgrade signal from", from);
+      try { (opts as any).onVideoUpgrade?.(from); } catch {}
+      return;
+    }
     if (payload.type === "offer") {
+      // Glare handling: if we're not stable, rollback our local description first
+      if (pc.signalingState !== "stable") {
+        try { await pc.setLocalDescription({ type: "rollback" } as any); } catch (e) { console.warn("[call] rollback failed", e); }
+      }
       await pc.setRemoteDescription(payload.sdp);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       await opts.sendSignal(from, { type: "answer", sdp: answer });
+      setTimeout(() => dumpTrackState(from, "AFTER answer (remote upgrade)"), 100);
     } else if (payload.type === "answer") {
       if (pc.signalingState !== "stable") await pc.setRemoteDescription(payload.sdp);
     } else if (payload.type === "ice") {
@@ -223,37 +235,59 @@ export async function createMesh(opts: {
   function setMuted(m: boolean) { localStream.getAudioTracks().forEach((t) => (t.enabled = !m)); }
   function setVideoOff(v: boolean) { localStream.getVideoTracks().forEach((t) => (t.enabled = !v)); }
 
-  /** Renegotiate a single peer connection (used after addTrack — replaceTrack alone doesn't need it). */
+  /** Dump audio/video senders + receivers for a peer (called after any renegotiation). */
+  function dumpTrackState(peerId: string, label: string) {
+    const entry = peers.get(peerId);
+    if (!entry) return;
+    const pc = entry.pc;
+    const senders = pc.getSenders().map((s) => ({
+      kind: s.track?.kind, enabled: s.track?.enabled, readyState: s.track?.readyState, muted: s.track?.muted,
+    }));
+    const receivers = pc.getReceivers().map((r) => ({
+      kind: r.track?.kind, enabled: r.track?.enabled, readyState: r.track?.readyState, muted: r.track?.muted,
+    }));
+    const audioS = senders.find((s) => s.kind === "audio");
+    const audioR = receivers.find((r) => r.kind === "audio");
+    console.log(`[call] 🔎 ${label} — ${peerId}`,
+      "audio sender EXISTS=", !!audioS, audioS ?? "—",
+      "audio receiver EXISTS=", !!audioR, audioR ?? "—",
+      "senders=", senders, "receivers=", receivers);
+  }
+
+  /** Renegotiate a single peer connection (used after addTrack). */
   async function renegotiate(peerId: string) {
     const entry = peers.get(peerId);
     if (!entry) return;
     const pc = entry.pc;
     try {
+      dumpTrackState(peerId, "BEFORE renegotiate");
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await opts.sendSignal(peerId, { type: "offer", sdp: offer });
       console.log("[call] 🔄 renegotiated with", peerId);
+      // Dump again on next tick once SDP is applied
+      setTimeout(() => dumpTrackState(peerId, "AFTER renegotiate (local)"), 100);
     } catch (e) { console.warn("[call] renegotiate failed", peerId, e); }
   }
 
   async function replaceVideoTrack(newTrack: MediaStreamTrack | null) {
-    // Replace on every peer connection — if no video sender yet (audio-only call
-    // upgraded to screen share / camera), add the track AND renegotiate so remote peers receive it.
     const needsRenegotiation: string[] = [];
     peers.forEach(({ pc }, peerId) => {
       const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
+      // CRITICAL: never touch audio senders. Only video.
       if (sender) {
         sender.replaceTrack(newTrack);
+        console.log("[call] replaceTrack video →", peerId, "track?", !!newTrack);
       } else if (newTrack) {
         try { pc.addTrack(newTrack, localStream); needsRenegotiation.push(peerId); } catch (e) { console.warn("[call] addTrack failed", e); }
       }
     });
-    // Update local stream too so the local <video> preview reflects the change
     const old = localStream.getVideoTracks()[0];
     if (old && old !== newTrack) { localStream.removeTrack(old); try { old.stop(); } catch {} }
     if (newTrack && !localStream.getVideoTracks().includes(newTrack)) localStream.addTrack(newTrack);
-    // Renegotiate after addTrack
     for (const id of needsRenegotiation) await renegotiate(id);
+    // Notify UI so it re-renders with the new video track
+    try { opts.onRemoteUpdate(); } catch {}
   }
 
   async function enableVideo() {
@@ -261,7 +295,15 @@ export async function createMesh(opts: {
     const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } });
     const track = s.getVideoTracks()[0];
     originalVideoTrack = track;
+    // Ensure all current audio senders are still alive BEFORE upgrade
+    peers.forEach((_, id) => dumpTrackState(id, "BEFORE enableVideo"));
     await replaceVideoTrack(track);
+    // Verify audio sender survived
+    peers.forEach((_, id) => dumpTrackState(id, "AFTER enableVideo"));
+    // Signal peers that we upgraded so they can show a "X activated camera" toast
+    peers.forEach((_, peerId) => {
+      try { opts.sendSignal(peerId, { type: "video-upgrade" } as any); } catch {}
+    });
   }
 
   function hasVideo() { return localStream.getVideoTracks().length > 0; }

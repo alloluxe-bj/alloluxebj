@@ -210,6 +210,11 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
           callId,
           sendSignal: async (toUser, payload) => { await signalFn({ data: { callId, toUser, payload } }); },
           onRemoteUpdate: refresh,
+          onVideoUpgrade: (fromUserId) => {
+            const p = participants.find((p) => p.user_id === fromUserId);
+            notify({ kind: "info", title: "📹 Caméra activée", body: `${p?.name ?? "Un participant"} a activé sa caméra` });
+            refresh();
+          },
         });
         if (cancelled) { mesh.close(); return; }
         meshRef.current = mesh;
@@ -710,11 +715,20 @@ function RemoteAudio({
   onBlocked?: (blocked: boolean) => void;
 }) {
   const ref = useRef<HTMLAudioElement>(null);
+  // Audio-only derived stream — sharing the SAME MediaStream between <video> and
+  // <audio> elements steals the audio pipeline on iOS/Safari (silent video calls).
+  const audioOnlyRef = useRef<MediaStream>(new MediaStream());
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    // Attach stream + force unmuted (autoplay policy treats muted media differently).
-    el.srcObject = stream;
+    const audioOnly = audioOnlyRef.current;
+    const sync = () => {
+      const wanted = stream.getAudioTracks();
+      wanted.forEach((t) => { if (!audioOnly.getTracks().includes(t)) audioOnly.addTrack(t); });
+      audioOnly.getTracks().forEach((t) => { if (!wanted.includes(t)) audioOnly.removeTrack(t); });
+    };
+    sync();
+    el.srcObject = audioOnly;
     el.volume = volume;
     el.muted = false;
     (el as any).playsInline = true;
@@ -728,7 +742,7 @@ function RemoteAudio({
         p.then(() => {
           attempts = 0;
           onBlocked?.(false);
-          const tracks = stream.getAudioTracks();
+          const tracks = audioOnly.getAudioTracks();
           console.log("[call] ✅ audio element playing — tracks=", tracks.length,
             "enabled=", tracks.map((t) => t.enabled),
             "readyState=", tracks.map((t) => t.readyState),
@@ -736,7 +750,6 @@ function RemoteAudio({
             "el.muted=", el.muted, "el.volume=", el.volume, "el.paused=", el.paused);
         }).catch((err) => {
           console.warn("[call] remote audio play() rejected", err?.name, err?.message);
-          // Retry a few times — Safari sometimes needs a tick after srcObject set.
           if (attempts++ < 4) setTimeout(tryPlay, 400);
           else onBlocked?.(true);
         });
@@ -744,10 +757,13 @@ function RemoteAudio({
     };
     tryPlay();
 
-    // Re-play on new track / visibility return / receive of first audio frames.
-    const onAdd = () => { attempts = 0; tryPlay(); };
+    const onAdd = (e: any) => {
+      if (e?.track?.kind === "audio") { sync(); attempts = 0; tryPlay(); }
+    };
+    const onRemove = (e: any) => { if (e?.track?.kind === "audio") sync(); };
     stream.addEventListener("addtrack", onAdd);
-    stream.getAudioTracks().forEach((t) => {
+    stream.addEventListener("removetrack", onRemove);
+    audioOnly.getAudioTracks().forEach((t) => {
       t.onunmute = () => { console.log("[call] remote audio track unmuted"); tryPlay(); };
       t.onended = () => console.warn("[call] remote audio track ended");
     });
@@ -757,10 +773,9 @@ function RemoteAudio({
     return () => {
       cancelled = true;
       stream.removeEventListener("addtrack", onAdd);
+      stream.removeEventListener("removetrack", onRemove);
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [stream, volume, onBlocked]);
-  // autoplay + playsInline are both required for mobile Safari to start without user gesture
-  // (after primeAudio() has unlocked the audio pipeline via the accept/start button).
   return <audio ref={ref} autoPlay playsInline />;
 }
