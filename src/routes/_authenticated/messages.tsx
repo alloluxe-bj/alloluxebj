@@ -337,12 +337,9 @@ function ChatPanel({
 
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [voicePreview, setVoicePreview] = useState<{ blob: Blob; url: string; durationMs: number } | null>(null);
-  const [previewPlaying, setPreviewPlaying] = useState(false);
   const [imagePreviews, setImagePreviews] = useState<{ file: File; url: string }[]>([]);
   const [showStickers, setShowStickers] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -441,32 +438,49 @@ function ChatPanel({
     onSuccess: () => qc.invalidateQueries({ queryKey: ["messages", conv.id] }),
   });
 
+  // Unified voice send — same optimistic flow as text.
+  const voiceSendingRef = useRef(false);
+  const sendVoiceMut = useMutation({
+    mutationFn: async (v: { blob: Blob; durationMs: number }) => {
+      const { path, signedUrl } = await voiceUrlFn({ data: { filename: "note.webm" } });
+      await fetch(signedUrl, { method: "PUT", headers: { "Content-Type": "audio/webm" }, body: v.blob });
+      return sendMsgFn({ data: { conversationId: conv.id, kind: "voice", voice_path: path, voice_duration_ms: v.durationMs } });
+    },
+    onMutate: async (v) => {
+      const key = ["messages", conv.id];
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<any[]>(key) ?? [];
+      const optimistic = {
+        id: `tmp-voice-${Date.now()}`,
+        conversation_id: conv.id,
+        sender_id: me?.userId,
+        kind: "voice",
+        voice_signed_url: URL.createObjectURL(v.blob),
+        voice_duration_ms: v.durationMs,
+        created_at: new Date().toISOString(),
+        status: "sending",
+        _optimistic: true,
+      };
+      qc.setQueryData(key, [...prev, optimistic]);
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["messages", conv.id], ctx.prev);
+      notify({ kind: "info", title: "Erreur envoi", body: e?.message ?? "Échec" });
+    },
+    onSettled: () => {
+      voiceSendingRef.current = false;
+      qc.invalidateQueries({ queryKey: ["messages", conv.id] });
+    },
+  });
+
   function handleVoiceComplete(blob: Blob, durationMs: number) {
-    const url = URL.createObjectURL(blob);
-    setVoicePreview({ blob, url, durationMs });
+    if (voiceSendingRef.current) return;
+    voiceSendingRef.current = true;
+    sendVoiceMut.mutate({ blob, durationMs });
   }
   function handleVoiceError(msg: string) {
     notify({ kind: "info", title: "Micro inaccessible", body: msg });
-  }
-  function discardPreview() {
-    if (voicePreview) URL.revokeObjectURL(voicePreview.url);
-    setVoicePreview(null); setPreviewPlaying(false);
-  }
-  function togglePreview() {
-    const el = previewAudioRef.current;
-    if (!el) return;
-    if (previewPlaying) { el.pause(); setPreviewPlaying(false); }
-    else { el.play().then(() => setPreviewPlaying(true)).catch(() => {}); }
-  }
-  async function sendVoice() {
-    if (!voicePreview) return;
-    try {
-      const { path, signedUrl } = await voiceUrlFn({ data: { filename: "note.webm" } });
-      await fetch(signedUrl, { method: "PUT", headers: { "Content-Type": "audio/webm" }, body: voicePreview.blob });
-      await sendMsgFn({ data: { conversationId: conv.id, kind: "voice", voice_path: path, voice_duration_ms: voicePreview.durationMs } });
-      qc.invalidateQueries({ queryKey: ["messages", conv.id] });
-      discardPreview();
-    } catch (e: any) { notify({ kind: "info", title: "Erreur envoi", body: e.message }); }
   }
 
   // ---- Images ----
@@ -712,43 +726,31 @@ function ChatPanel({
         </div>
       )}
 
-      {voicePreview ? (
-        <div className="p-2 border-t flex items-center gap-2 bg-secondary/30">
-          <Button size="icon" variant="ghost" onClick={togglePreview}>
-            {previewPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          </Button>
-          <audio ref={previewAudioRef} src={voicePreview.url} onEnded={() => setPreviewPlaying(false)} className="hidden" />
-          <div className="flex-1 text-sm">🎤 Note vocale · {(voicePreview.durationMs / 1000).toFixed(1)}s</div>
-          <Button size="icon" variant="destructive" onClick={discardPreview} title="Supprimer"><Trash2 className="w-4 h-4" /></Button>
-          <Button size="icon" onClick={sendVoice} title="Envoyer"><Send className="w-4 h-4" /></Button>
-        </div>
-      ) : (
-        <div className="relative p-2 border-t flex items-center gap-1 bg-card">
-          <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={onPickImages} />
-          <Button size="icon" variant="ghost" title="Photo" onClick={() => imageInputRef.current?.click()}>
-            <ImageIcon className="w-5 h-5" />
-          </Button>
-          <Button size="icon" variant="ghost" title="Sticker" onClick={() => setShowStickers((v) => !v)}>
-            <Smile className="w-5 h-5" />
-          </Button>
-          {showStickers && <StickerPicker onPick={(s) => sendSticker(s.emoji)} onClose={() => setShowStickers(false)} />}
-          <Input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={editingId ? "Modifier…" : "Message"}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doSend(); } }}
-          />
-          <VoiceRecorder onComplete={handleVoiceComplete} onError={handleVoiceError} />
-          <Button
-            size="icon"
-            disabled={!text.trim() || send.isPending || editMut.isPending}
-            onClick={doSend}
-            className={send.isPending || editMut.isPending ? "opacity-60" : ""}
-          >
-            <Send className="w-4 h-4" />
-          </Button>
-        </div>
-      )}
+      <div className="relative p-2 border-t flex items-center gap-1 bg-card">
+        <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={onPickImages} />
+        <Button size="icon" variant="ghost" title="Photo" onClick={() => imageInputRef.current?.click()}>
+          <ImageIcon className="w-5 h-5" />
+        </Button>
+        <Button size="icon" variant="ghost" title="Sticker" onClick={() => setShowStickers((v) => !v)}>
+          <Smile className="w-5 h-5" />
+        </Button>
+        {showStickers && <StickerPicker onPick={(s) => sendSticker(s.emoji)} onClose={() => setShowStickers(false)} />}
+        <Input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={editingId ? "Modifier…" : "Message"}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doSend(); } }}
+        />
+        <VoiceRecorder onComplete={handleVoiceComplete} onError={handleVoiceError} />
+        <Button
+          size="icon"
+          disabled={!text.trim() || send.isPending || editMut.isPending}
+          onClick={doSend}
+          className={send.isPending || editMut.isPending ? "opacity-60" : ""}
+        >
+          <Send className="w-4 h-4" />
+        </Button>
+      </div>
     </div>
   );
 }
