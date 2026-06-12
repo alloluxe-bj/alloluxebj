@@ -337,12 +337,9 @@ function ChatPanel({
 
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [voicePreview, setVoicePreview] = useState<{ blob: Blob; url: string; durationMs: number } | null>(null);
-  const [previewPlaying, setPreviewPlaying] = useState(false);
   const [imagePreviews, setImagePreviews] = useState<{ file: File; url: string }[]>([]);
   const [showStickers, setShowStickers] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
