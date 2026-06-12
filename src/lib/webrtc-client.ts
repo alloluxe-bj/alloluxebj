@@ -110,6 +110,8 @@ export async function createMesh(opts: {
 
   function mkPeer(remoteUserId: string): RTCPeerConnection {
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    // Stream initial vide — sera REMPLACÉ par un nouveau MediaStream à chaque
+    // réception d'une piste audio (pour forcer le re-bind dans <RemoteAudio>).
     const stream = new MediaStream();
 
     // → on n'ajoute QUE l'audio
@@ -121,7 +123,13 @@ export async function createMesh(opts: {
       log("✅ TRACK RECU:", t.kind, "←", remoteUserId,
         "enabled=", t.enabled, "readyState=", t.readyState, "muted=", t.muted);
       if (t.kind !== "audio") return;
-      if (!stream.getTracks().includes(t)) stream.addTrack(t);
+      // IMPORTANT : on n'utilise PAS event.streams[0]. On crée un nouveau
+      // MediaStream contenant uniquement la piste audio reçue, puis on
+      // remplace la référence dans `peers` pour que React re-bind le
+      // srcObject de l'<audio> (changement d'identité de stream).
+      const fresh = new MediaStream([t]);
+      const entry = peers.get(remoteUserId);
+      if (entry) entry.stream = fresh;
       t.onunmute = () => log("remote audio unmuted ←", remoteUserId);
       t.onmute = () => warn("remote audio muted ←", remoteUserId);
       t.onended = () => warn("remote audio ended ←", remoteUserId);
