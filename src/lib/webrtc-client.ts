@@ -274,6 +274,20 @@ export async function createMesh(opts: {
   async function replaceVideoTrack(newTrack: MediaStreamTrack | null) {
     const needsRenegotiation: string[] = [];
     peers.forEach(({ pc }, peerId) => {
+      // SAFETY: ensure audio sender exists and is enabled BEFORE touching video
+      const audioSender = pc.getSenders().find((s) => s.track && s.track.kind === "audio");
+      const localAudio = localStream.getAudioTracks()[0];
+      if (!audioSender && localAudio) {
+        console.warn("[call] ⚠️ AUDIO SENDER MANQUANT — re-adding for", peerId);
+        try { pc.addTrack(localAudio, localStream); needsRenegotiation.push(peerId); } catch (e) { console.warn("[call] re-add audio failed", e); }
+      } else if (audioSender && audioSender.track && !audioSender.track.enabled) {
+        console.warn("[call] ⚠️ audio sender disabled — re-enabling for", peerId);
+        audioSender.track.enabled = true;
+      } else if (audioSender) {
+        console.log("[call] ✅ AUDIO SENDER présent avant replaceVideo →", peerId,
+          "enabled=", audioSender.track?.enabled, "readyState=", audioSender.track?.readyState);
+      }
+
       const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
       // CRITICAL: never touch audio senders. Only video.
       if (sender) {
@@ -282,6 +296,11 @@ export async function createMesh(opts: {
       } else if (newTrack) {
         try { pc.addTrack(newTrack, localStream); needsRenegotiation.push(peerId); } catch (e) { console.warn("[call] addTrack failed", e); }
       }
+
+      // Verify audio sender STILL present after video manipulation
+      const audioAfter = pc.getSenders().find((s) => s.track && s.track.kind === "audio");
+      console.log("[call] 🔎 AFTER video op →", peerId, "audio sender EXISTS=", !!audioAfter,
+        "enabled=", audioAfter?.track?.enabled);
     });
     const old = localStream.getVideoTracks()[0];
     if (old && old !== newTrack) { localStream.removeTrack(old); try { old.stop(); } catch {} }
@@ -290,6 +309,7 @@ export async function createMesh(opts: {
     // Notify UI so it re-renders with the new video track
     try { opts.onRemoteUpdate(); } catch {}
   }
+
 
   async function enableVideo() {
     if (localStream.getVideoTracks().length > 0) return; // already has video
