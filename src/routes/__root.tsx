@@ -97,9 +97,15 @@ function AuthSync() {
   const router = useRouter();
   const qc = useQueryClient();
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      // Only react to identity transitions — NOT INITIAL_SESSION / TOKEN_REFRESHED,
+      // which fire on every mount + ~hourly + on tab focus and would otherwise
+      // refetch everything and block the UI.
+      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       router.invalidate();
-      qc.invalidateQueries();
+      // Don't invalidate on SIGNED_OUT — it would refetch protected queries against
+      // a cleared session and produce a 401 storm.
+      if (event !== "SIGNED_OUT") qc.invalidateQueries();
     });
     return () => subscription.unsubscribe();
   }, [router, qc]);
