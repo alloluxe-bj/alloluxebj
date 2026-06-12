@@ -21,6 +21,7 @@ import { notify } from "@/lib/notify";
 import { startOutgoingCall } from "@/components/GlobalCallProvider";
 import { formatLastSeen as formatLastSeenInline } from "@/components/Presence";
 import { VoicePlayer, ImageBubble, StickerBubble, StickerPicker } from "@/components/ChatMedia";
+import { VoiceRecorder } from "@/components/VoiceRecorder";
 
 export const Route = createFileRoute("/_authenticated/messages")({
   ssr: false,
