@@ -108,6 +108,8 @@ export function CallOverlay({ call, me, onClose }: { call: ActiveCall; me: any; 
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   // When play() is blocked by autoplay policy, we surface a "tap to enable" banner.
   const [audioBlocked, setAudioBlocked] = useState(false);
+  // Prompt shown to the receiver when a remote peer activates their camera mid-call.
+  const [upgradePrompt, setUpgradePrompt] = useState<{ fromUserId: string; name: string } | null>(null);
 
   // Ringtone
   useEffect(() => {
