@@ -208,11 +208,22 @@ export async function createMesh(opts: {
     let entry = peers.get(from);
     if (!entry) { mkPeer(from); entry = peers.get(from)!; }
     const pc = entry.pc;
+    // Custom non-SDP signal: peer activated their camera mid-call.
+    if ((payload as any).type === "video-upgrade") {
+      console.log("[call] 📹 remote video-upgrade signal from", from);
+      try { (opts as any).onVideoUpgrade?.(from); } catch {}
+      return;
+    }
     if (payload.type === "offer") {
+      // Glare handling: if we're not stable, rollback our local description first
+      if (pc.signalingState !== "stable") {
+        try { await pc.setLocalDescription({ type: "rollback" } as any); } catch (e) { console.warn("[call] rollback failed", e); }
+      }
       await pc.setRemoteDescription(payload.sdp);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       await opts.sendSignal(from, { type: "answer", sdp: answer });
+      setTimeout(() => dumpTrackState(from, "AFTER answer (remote upgrade)"), 100);
     } else if (payload.type === "answer") {
       if (pc.signalingState !== "stable") await pc.setRemoteDescription(payload.sdp);
     } else if (payload.type === "ice") {
