@@ -413,6 +413,38 @@ export const markRead = createServerFn({ method: "POST" })
     await supabase.from("conversation_participants")
       .update({ last_read_at: new Date().toISOString() })
       .eq("conversation_id", data.conversationId).eq("user_id", userId);
+    // Mark all incoming messages of this conversation as delivered + read for me.
+    const { data: msgs } = await (supabase as any)
+      .from("messages")
+      .select("id")
+      .eq("conversation_id", data.conversationId)
+      .neq("sender_id", userId);
+    const ids = (msgs ?? []).map((m: any) => m.id);
+    if (ids.length) {
+      const now = new Date().toISOString();
+      await (supabase as any).from("message_status").upsert(
+        ids.map((id: string) => ({ message_id: id, user_id: userId, conversation_id: data.conversationId, delivered_at: now, read_at: now })),
+        { onConflict: "message_id,user_id" }
+      );
+    }
+    return { ok: true };
+  });
+
+/** Mark a list of incoming messages as delivered for me (called on realtime INSERT). */
+export const markDelivered = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({
+    conversationId: z.string().uuid(),
+    messageIds: z.array(z.string().uuid()).min(1).max(200),
+  }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const now = new Date().toISOString();
+    await supabaseAdmin.from("message_status").upsert(
+      data.messageIds.map((id) => ({ message_id: id, user_id: userId, conversation_id: data.conversationId, delivered_at: now })),
+      { onConflict: "message_id,user_id", ignoreDuplicates: false }
+    );
     return { ok: true };
   });
 
