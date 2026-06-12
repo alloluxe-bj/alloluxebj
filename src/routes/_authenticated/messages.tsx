@@ -409,28 +409,13 @@ function ChatPanel({
     onSuccess: () => qc.invalidateQueries({ queryKey: ["messages", conv.id] }),
   });
 
-  async function startRec() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream, { mimeType: "audio/webm" });
-      chunksRef.current = [];
-      mr.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
-      mr.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
-        const duration = Date.now() - recStartRef.current;
-        const url = URL.createObjectURL(blob);
-        setVoicePreview({ blob, url, durationMs: duration });
-      };
-      mr.start();
-      recRef.current = mr;
-      recStartRef.current = Date.now();
-      setRecording(true);
-    } catch (e: any) {
-      notify({ kind: "info", title: "Micro inaccessible", body: e.message });
-    }
+  function handleVoiceComplete(blob: Blob, durationMs: number) {
+    const url = URL.createObjectURL(blob);
+    setVoicePreview({ blob, url, durationMs });
   }
-  function stopRec() { try { recRef.current?.stop(); } catch {} setRecording(false); }
+  function handleVoiceError(msg: string) {
+    notify({ kind: "info", title: "Micro inaccessible", body: msg });
+  }
   function discardPreview() {
     if (voicePreview) URL.revokeObjectURL(voicePreview.url);
     setVoicePreview(null); setPreviewPlaying(false);
