@@ -91,6 +91,9 @@ export interface MeshHandle {
   startScreenShare: () => Promise<void>;
   stopScreenShare: () => Promise<void>;
   isScreenSharing: () => boolean;
+  /** Add camera video track to an in-progress audio call (audio→video upgrade). */
+  enableVideo: () => Promise<void>;
+  hasVideo: () => boolean;
   /** Sample WebRTC stats — returns aggregate quality across peers. */
   getNetworkQuality: () => Promise<{ score: "good" | "medium" | "poor"; rttMs: number; lossPct: number; kbps: number }>;
   close: () => void;
