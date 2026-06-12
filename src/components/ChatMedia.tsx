@@ -1,62 +1,89 @@
 import { useEffect, useRef, useState } from "react";
 import { Play, Pause, X, Download, ZoomIn, ZoomOut } from "lucide-react";
 
-/** Voice note player — downloads the full file before playback so it cannot
- *  cut mid-way on flaky networks. Shows progress + duration + retry on error.
+/** Global single-active-audio coordinator: starting one player pauses others. */
+const audioBus = new Set<HTMLAudioElement>();
+function registerAudio(el: HTMLAudioElement) {
+  audioBus.add(el);
+  return () => { audioBus.delete(el); };
+}
+function pauseOthers(except: HTMLAudioElement) {
+  audioBus.forEach((a) => { if (a !== except && !a.paused) a.pause(); });
+}
+
+/** Voice note player — stable across signed-URL refreshes.
+ *  - Captures the FIRST non-null src and ignores subsequent changes
+ *    (signed URLs rotate on every messages query refetch — otherwise the
+ *    <audio> element rebinds mid-playback and the sound cuts).
+ *  - Lazy: nothing loads until the user clicks play.
+ *  - Single-instance global: playing one voice note pauses any other.
+ *  - WhatsApp-style waveform with click-to-seek.
  */
 export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean }) {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const stableSrcRef = useRef<string | null>(null);
+  if (src && !stableSrcRef.current) stableSrcRef.current = src;
+
   const [playing, setPlaying] = useState(false);
   const [pos, setPos] = useState(0);
   const [dur, setDur] = useState(0);
-  const [retry, setRetry] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!src) return;
-    let cancelled = false;
-    let url: string | null = null;
-    setLoading(true); setError(null);
-    (async () => {
-      try {
-        const r = await fetch(src);
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const blob = await r.blob();
-        if (cancelled) return;
-        url = URL.createObjectURL(blob);
-        setBlobUrl(url);
-        setLoading(false);
-      } catch (e: any) {
-        if (!cancelled) { setError(e.message || "Erreur"); setLoading(false); }
-      }
-    })();
-    return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
-  }, [src, retry]);
-
-  function toggle() {
     const el = audioRef.current;
     if (!el) return;
-    if (playing) { el.pause(); }
-    else {
-      const p = el.play();
-      if (p?.catch) p.catch(() => { setError("Lecture refusée"); });
+    return registerAudio(el);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      const el = audioRef.current;
+      if (el) { try { el.pause(); } catch { /* noop */ } }
+    };
+  }, []);
+
+  async function toggle() {
+    const el = audioRef.current;
+    if (!el) return;
+    if (playing) { el.pause(); return; }
+    setError(null);
+    pauseOthers(el);
+    try {
+      if (el.readyState < 2) setLoading(true);
+      await el.play();
+    } catch {
+      setError("Lecture refusée");
+    } finally {
+      setLoading(false);
     }
   }
 
+  function onSeek(e: React.MouseEvent<HTMLDivElement>) {
+    const el = audioRef.current;
+    if (!el || !isFinite(dur) || dur <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    el.currentTime = ratio * dur;
+    setPos(el.currentTime);
+  }
+
   const fmt = (s: number) => {
-    if (!isFinite(s)) return "0:00";
+    if (!isFinite(s) || s < 0) return "0:00";
     const m = Math.floor(s / 60), r = Math.floor(s % 60);
     return `${m}:${r.toString().padStart(2, "0")}`;
   };
 
+  const audioSrc = stableSrcRef.current ?? undefined;
+  const progress = dur > 0 ? (pos / dur) * 100 : 0;
+  const bars = 32;
+
   return (
-    <div className={`flex items-center gap-2 min-w-[200px] max-w-[260px] ${mine ? "text-primary-foreground" : ""}`}>
+    <div className={`flex items-center gap-2 min-w-[220px] max-w-[280px] ${mine ? "text-primary-foreground" : ""}`}>
       <button
         type="button"
         onClick={toggle}
-        disabled={loading || !!error}
+        disabled={!audioSrc}
         className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center ${
           mine ? "bg-primary-foreground/20 hover:bg-primary-foreground/30"
                : "bg-primary/15 hover:bg-primary/25 text-primary"
@@ -68,32 +95,48 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
         ) : playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
       </button>
       <div className="flex-1 min-w-0">
-        <div className={`h-1.5 rounded-full overflow-hidden ${mine ? "bg-primary-foreground/20" : "bg-muted-foreground/20"}`}>
-          <div
-            className={`h-full ${mine ? "bg-primary-foreground" : "bg-primary"} transition-[width] duration-100`}
-            style={{ width: `${dur > 0 ? (pos / dur) * 100 : 0}%` }}
-          />
+        <div
+          className="relative h-6 cursor-pointer flex items-center gap-[2px]"
+          onClick={onSeek}
+          role="slider"
+          aria-valuenow={Math.round(progress)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          {Array.from({ length: bars }).map((_, i) => {
+            const h = 30 + ((i * 53) % 70);
+            const active = (i / bars) * 100 <= progress;
+            return (
+              <span
+                key={i}
+                style={{ height: `${h}%` }}
+                className={`flex-1 rounded-full transition-colors ${
+                  active
+                    ? (mine ? "bg-primary-foreground" : "bg-primary")
+                    : (mine ? "bg-primary-foreground/35" : "bg-muted-foreground/35")
+                }`}
+              />
+            );
+          })}
         </div>
         <div className="flex items-center justify-between mt-1 text-[10px] opacity-80">
-          <span>{error ? "Erreur" : (loading ? "Chargement…" : fmt(pos))}</span>
-          <span>{fmt(dur)}</span>
+          <span>{error ? error : fmt(playing || pos > 0 ? pos : dur)}</span>
+          <span>{dur > 0 ? fmt(dur) : "--:--"}</span>
         </div>
-        {error && (
-          <button type="button" onClick={() => setRetry((n) => n + 1)} className="text-[10px] underline mt-0.5">
-            Réessayer
-          </button>
-        )}
       </div>
       <audio
         ref={audioRef}
-        src={blobUrl ?? undefined}
-        preload="auto"
-        onLoadedMetadata={(e) => setDur(e.currentTarget.duration || 0)}
+        src={audioSrc}
+        preload="metadata"
+        onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (isFinite(d)) setDur(d); }}
+        onDurationChange={(e) => { const d = e.currentTarget.duration; if (isFinite(d)) setDur(d); }}
         onTimeUpdate={(e) => setPos(e.currentTarget.currentTime || 0)}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
+        onWaiting={() => setLoading(true)}
+        onCanPlay={() => setLoading(false)}
         onEnded={() => { setPlaying(false); setPos(0); }}
-        onError={() => setError("Erreur de lecture")}
+        onError={() => { setError("Erreur de lecture"); setPlaying(false); setLoading(false); }}
       />
     </div>
   );
