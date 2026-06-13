@@ -126,6 +126,7 @@ function AuthLayout() {
         { to: "/sales", label: "Ventes", icon: ShoppingBag },
         { to: "/deliveries", label: "Livr.", icon: Truck },
         { to: "/messages", label: "Msg", icon: MessageCircle },
+        { to: "/admin-messages", label: "Espion", icon: MessageCircle },
         { to: "/pickups", label: "Retraits", icon: Store },
         { to: "/expenses", label: "Dép.", icon: Wallet },
         { to: "/other-income", label: "Entrées", icon: PiggyBank },
@@ -137,6 +138,7 @@ function AuthLayout() {
     ? [
         { to: "/assistant", label: "Tableau", icon: LayoutDashboard },
         { to: "/sales", label: "Ventes", icon: ShoppingBag },
+        { to: "/team", label: "Équipe", icon: Trophy },
         { to: "/messages", label: "Msg", icon: MessageCircle },
       ]
     : isSupplier
