@@ -755,10 +755,21 @@ export const softDeleteSale = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
     if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
-    const { error } = await supabase.from("sales")
-      .update({ deleted_at: new Date().toISOString() }).eq("id", data.id);
+    const { data: row, error } = await supabase.from("sales")
+      .update({ deleted_at: new Date().toISOString() }).eq("id", data.id)
+      .select("article,dimension,assistant_id").maybeSingle();
     if (error) throw new Error(error.message);
     await logHistory(supabase, userId, { entity_type: "sale", entity_id: data.id, action: "deleted" });
+    try {
+      if (row?.assistant_id) {
+        const { sendWebPushToUser } = await import("./push.server");
+        await sendWebPushToUser(row.assistant_id, {
+          title: "🗑️ Vente supprimée par l'admin",
+          body: `${getArticleLabel(row.article)} · ${row.dimension}`,
+          url: "/sales",
+        });
+      }
+    } catch { /* noop */ }
     return { ok: true };
   });
 
