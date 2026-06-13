@@ -421,6 +421,7 @@ export const updateSale = createServerFn({ method: "POST" })
     }
     if (data.client_phone !== undefined) patch.client_phone = data.client_phone;
     if (data.scheduled_delivery_date !== undefined) patch.scheduled_delivery_date = data.scheduled_delivery_date || null;
+    if (data.delivery_time !== undefined) patch.delivery_time = data.delivery_time || null;
     if (data.assigned_to !== undefined) {
       patch.assigned_to = data.assigned_to || null;
       patch.is_unassigned = !data.assigned_to;
