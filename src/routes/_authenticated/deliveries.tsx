@@ -152,6 +152,12 @@ function DeliveriesPage() {
                       <MessageCircle className="w-3.5 h-3.5" /> {s.client_phone}
                     </a>
                   </div>
+                  {s.delivery_time && inProgressStatuses.includes(s.status) && (
+                    <div className="text-xs mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 font-medium">
+                      🕒 {String(s.delivery_time).slice(0, 5)}
+                      {s.scheduled_delivery_date && ` · ${s.scheduled_delivery_date}`}
+                    </div>
+                  )}
                   {s.status === "issue_reported" && s.issue_reason && (
                     <div className="mt-2 text-xs bg-status-cancelled/10 text-status-cancelled rounded-lg p-2">
                       <div className="font-semibold flex items-center gap-1">
