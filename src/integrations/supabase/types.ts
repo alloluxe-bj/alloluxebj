@@ -555,6 +555,7 @@ export type Database = {
           deleted_at: string | null
           delivered_at: string | null
           delivered_by: string | null
+          delivery_time: string | null
           dimension: string
           id: string
           is_pickup: boolean
@@ -591,6 +592,7 @@ export type Database = {
           deleted_at?: string | null
           delivered_at?: string | null
           delivered_by?: string | null
+          delivery_time?: string | null
           dimension: string
           id?: string
           is_pickup?: boolean
@@ -627,6 +629,7 @@ export type Database = {
           deleted_at?: string | null
           delivered_at?: string | null
           delivered_by?: string | null
+          delivery_time?: string | null
           dimension?: string
           id?: string
           is_pickup?: boolean
