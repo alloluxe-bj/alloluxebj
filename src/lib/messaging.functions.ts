@@ -95,7 +95,7 @@ export const listMessagesAsAdmin = createServerFn({ method: "POST" })
     return out;
   });
 
-
+export const listConversations = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
