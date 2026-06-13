@@ -68,9 +68,16 @@ const itemSchema = z.object({
 const saleInput = itemSchema.extend({
   client_phone: z.string().trim().min(4).max(40),
   scheduled_delivery_date: z.string().optional().nullable(),
+  delivery_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional().nullable(),
   assigned_to: z.string().uuid().optional().nullable(),
   walk_in: z.boolean().optional().default(false),
   is_pickup: z.boolean().optional().default(false),
+  second_item: itemSchema.optional().nullable(),
+  third_item: itemSchema.optional().nullable(),
+});
+
+const supplierPickupInput = z.object({
+  main: itemSchema,
   second_item: itemSchema.optional().nullable(),
   third_item: itemSchema.optional().nullable(),
 });
