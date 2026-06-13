@@ -478,12 +478,24 @@ export const cancelSale = createServerFn({ method: "POST" })
     }
     const update: any = { status: "annule" };
     if (data.reason) update.cancellation_reason = data.reason;
-    const { error } = await supabase.from("sales").update(update).eq("id", data.id);
+    const { data: row, error } = await supabase.from("sales").update(update)
+      .eq("id", data.id).select("article,dimension,assistant_id,created_by_name").maybeSingle();
     if (error) throw new Error(error.message);
     await logHistory(supabase, userId, {
       entity_type: "sale", entity_id: data.id, action: "cancelled",
       details: data.reason ? { reason: data.reason } : {},
     });
+    // Push admin if an assistant cancelled
+    try {
+      if (assistant && row) {
+        const { sendWebPushToRole } = await import("./push.server");
+        await sendWebPushToRole("admin", {
+          title: "❌ Vente annulée (assistant)",
+          body: `${row.created_by_name ?? ""} · ${getArticleLabel(row.article)} · ${row.dimension}${data.reason ? ` — ${data.reason}` : ""}`,
+          url: "/sales",
+        });
+      }
+    } catch { /* noop */ }
     return { ok: true };
   });
 
@@ -493,7 +505,7 @@ export const listDeliveries = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const role = await resolveRole(supabase, userId);
     let q = supabase.from("sales")
-      .select("id,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,created_at,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name,issue_reason,issue_price_announced,issue_price_client,issue_price_final,issue_reported_at")
+      .select("id,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,created_at,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name,issue_reason,issue_price_announced,issue_price_client,issue_price_final,issue_reported_at,scheduled_delivery_date,delivery_time")
       .in("status", ["en_cours", "discussion_delivery", "in_delivery", "issue_reported", "livre"])
       .eq("is_pickup", false)
       .is("deleted_at", null);
