@@ -12,8 +12,8 @@ export const Route = createFileRoute("/_authenticated/team")({
   beforeLoad: async () => {
     try {
       const me = await getMe();
-      if (!me?.isAdmin) {
-        throw redirect({ to: me?.isAssistant ? "/assistant" : "/deliveries" });
+      if (!me?.isAdmin && !me?.isAssistant) {
+        throw redirect({ to: me?.isSupplier ? "/pickups" : "/deliveries" });
       }
     } catch (e: any) {
       if (e?.isRedirect || e?.options) throw e;
