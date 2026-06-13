@@ -213,6 +213,7 @@ export const createSale = createServerFn({ method: "POST" })
       supplier_price: total_supplier,
       client_phone: data.client_phone,
       scheduled_delivery_date: scheduled,
+      delivery_time: data.delivery_time || null,
       status, week_number, created_by: userId,
       items: main.custom_name ? { custom_name: main.custom_name, quantity: main.quantity } : null,
       second_item: second ? toItemJson(second) : null,
@@ -238,31 +239,124 @@ export const createSale = createServerFn({ method: "POST" })
     // Push notifications
     try {
       const { sendWebPushToUser, sendWebPushToRole } = await import("./push.server");
+      const label = `${getArticleLabel(main.article)} · ${main.dimension}`;
+      // Assistant created a sale → notify admin
+      if (assistant) {
+        await sendWebPushToRole("admin", {
+          title: "🛒 Nouvelle vente (assistant)",
+          body: `${created_by_name} · ${label}`,
+          url: "/sales",
+        });
+      }
       if (status === "discussion_delivery") {
         if (assigned_to) {
           await sendWebPushToUser(assigned_to, {
             title: "🚚 Livraison assignée",
-            body: `${getArticleLabel(main.article)} · ${main.dimension}`,
+            body: label,
             url: "/deliveries",
             tag: "sale-" + row!.id,
           });
         } else {
           await sendWebPushToRole("delivery", {
             title: "📦 Nouvelle livraison disponible",
-            body: `${getArticleLabel(main.article)} · ${main.dimension} — à prendre`,
+            body: `${label} — à prendre`,
             url: "/deliveries",
           });
         }
       } else if (status === "ready_for_pickup") {
         await sendWebPushToRole("supplier", {
           title: "🏪 Retrait boutique en attente",
-          body: `${getArticleLabel(main.article)} · ${main.dimension}`,
+          body: label,
           url: "/pickups",
         });
       }
     } catch { /* push errors must never break sale creation */ }
 
     return { id: row!.id };
+  });
+
+// Supplier creates an instant-pickup sale (status = picked_up).
+// Reuses the same article/dimension/color/amount validation pipeline as createSale,
+// but skips phone, delivery, scheduling.
+export const createSupplierPickup = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => supplierPickupInput.parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const roles = await getRoles(supabase, userId);
+    if (!roles.includes("supplier") && !roles.includes("admin")) throw new Error("Non autorisé");
+
+    const main = resolveItem(data.main, false);
+    const second = data.second_item ? resolveItem(data.second_item, false) : null;
+    const third = data.third_item ? resolveItem(data.third_item, false) : null;
+    const items = [main, second, third].filter(Boolean) as Array<ReturnType<typeof resolveItem>>;
+    const total_amount = items.reduce((s, it) => s + it.amount, 0);
+    const total_supplier = items.reduce((s, it) => s + it.supplier_price, 0);
+
+    const { data: profile } = await supabase.from("profiles")
+      .select("full_name,email").eq("id", userId).maybeSingle();
+    const supplierName = profile?.full_name || profile?.email || "Fournisseur";
+
+    const insert: any = {
+      article: main.article,
+      dimension: main.dimension,
+      color: main.color ?? "—",
+      tv_model: main.tv_model,
+      amount: total_amount,
+      supplier_price: total_supplier,
+      client_phone: "—",
+      status: "picked_up",
+      is_pickup: true,
+      walk_in: false,
+      week_number: isoWeekNumber(new Date()),
+      created_by: userId,
+      created_by_role: "supplier",
+      created_by_name: supplierName,
+      items: main.custom_name ? { custom_name: main.custom_name, quantity: main.quantity } : null,
+      second_item: second ? toItemJson(second) : null,
+      third_item: third ? toItemJson(third) : null,
+      delivered_at: new Date().toISOString(),
+      delivered_by: userId,
+      assigned_to: null,
+      is_unassigned: false,
+    };
+    const { data: row, error } = await supabase.from("sales").insert(insert).select("id").single();
+    if (error) throw new Error(error.message);
+
+    await logHistory(supabase, userId, {
+      entity_type: "sale", entity_id: row!.id, action: "supplier_pickup_created",
+      details: { article: main.article, amount: total_amount },
+    });
+
+    try {
+      const { sendWebPushToRole } = await import("./push.server");
+      await sendWebPushToRole("admin", {
+        title: "🏪 Nouveau retrait ajouté",
+        body: `${supplierName} · ${getArticleLabel(main.article)} · ${main.dimension}`,
+        url: "/dashboard",
+      });
+    } catch { /* noop */ }
+    return { id: row!.id };
+  });
+
+// List pickups created by current supplier (with optional date filter).
+export const listSupplierPickups = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).partial().parse(i ?? {}))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const roles = await getRoles(supabase, userId);
+    if (!roles.includes("supplier") && !roles.includes("admin")) return [];
+    let q = supabase.from("sales")
+      .select("id,article,dimension,color,tv_model,amount,status,created_at,delivered_at,second_item,third_item,is_pickup,created_by_name")
+      .eq("created_by", userId)
+      .is("deleted_at", null);
+    if (data?.date) {
+      q = q.gte("created_at", `${data.date}T00:00:00`).lte("created_at", `${data.date}T23:59:59`);
+    }
+    const { data: rows, error } = await q.order("created_at", { ascending: false }).limit(500);
+    if (error) throw new Error(error.message);
+    return rows ?? [];
   });
 
 function toItemJson(it: ReturnType<typeof resolveItem>) {
