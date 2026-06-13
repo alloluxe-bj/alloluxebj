@@ -641,6 +641,19 @@ const create = useMutation({
                 <Label>Date de livraison (optionnel)</Label>
                 <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
               </div>
+              <div className="space-y-1.5">
+                <Label>🕒 Heure de livraison (optionnel)</Label>
+                <Input
+                  type="time"
+                  step={300}
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  className="font-mono"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Permet de prioriser les livraisons urgentes pour le livreur.
+                </p>
+              </div>
             </>
           )}
 
