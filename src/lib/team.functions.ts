@@ -7,7 +7,8 @@ export const getTeamStats = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
     const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
-    if (!(roles ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
+    const myRoles = (roles ?? []).map((r: any) => r.role);
+    if (!myRoles.includes("admin") && !myRoles.includes("assistant")) throw new Error("Non autorisé");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: assistantRoles } = await supabaseAdmin
       .from("user_roles").select("user_id").eq("role", "assistant" as any);

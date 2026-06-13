@@ -5,6 +5,96 @@ import { z } from "zod";
 // List conversations for current user with last message preview + unread count.
 // Hidden conversations (hidden_at IS NOT NULL) are excluded — they reappear
 // automatically when a new message arrives (DB trigger clears hidden_at).
+async function isAdminUser(supabase: any, userId: string): Promise<boolean> {
+  const { data } = await supabase.from("user_roles").select("role").eq("user_id", userId).eq("role", "admin");
+  return (data ?? []).length > 0;
+}
+
+// Admin-only: list every conversation across all users (read-only / silent observer mode).
+export const listAllConversations = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    if (!(await isAdminUser(supabase, userId))) throw new Error("Admin only");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: convs } = await supabaseAdmin
+      .from("conversations")
+      .select("id,type,title,last_message_at,created_at,created_by")
+      .order("last_message_at", { ascending: false, nullsFirst: false })
+      .limit(500);
+    const convIds = (convs ?? []).map((c: any) => c.id);
+    if (convIds.length === 0) return [];
+    const { data: allParts } = await supabaseAdmin
+      .from("conversation_participants").select("conversation_id,user_id").in("conversation_id", convIds);
+    const userIds = Array.from(new Set((allParts ?? []).map((p: any) => p.user_id)));
+    const { data: profiles } = await supabaseAdmin
+      .from("profiles").select("id,full_name,email").in("id", userIds);
+    const profMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
+    const { data: roles } = await supabaseAdmin
+      .from("user_roles").select("user_id,role").in("user_id", userIds);
+    const roleMap = new Map<string, string>();
+    (roles ?? []).forEach((r: any) => { if (!roleMap.has(r.user_id)) roleMap.set(r.user_id, r.role); });
+    const { data: lastMsgs } = await supabaseAdmin
+      .from("messages").select("id,conversation_id,kind,content,sender_id,created_at,deleted_at")
+      .in("conversation_id", convIds).order("created_at", { ascending: false }).limit(500);
+    const lastByConv = new Map<string, any>();
+    (lastMsgs ?? []).forEach((m: any) => { if (!lastByConv.has(m.conversation_id)) lastByConv.set(m.conversation_id, m); });
+    return (convs ?? []).map((c: any) => {
+      const members = (allParts ?? []).filter((p: any) => p.conversation_id === c.id).map((p: any) => {
+        const prof = profMap.get(p.user_id);
+        return { id: p.user_id, name: prof?.full_name ?? prof?.email ?? "Inconnu", role: roleMap.get(p.user_id) ?? "delivery" };
+      });
+      const lm = lastByConv.get(c.id);
+      const title = c.type === "group"
+        ? (c.title ?? `Groupe (${members.length})`)
+        : members.map((m: any) => m.name).join(" ↔ ");
+      return {
+        id: c.id, type: c.type, title,
+        members, last_message_at: c.last_message_at,
+        lastMessage: lm ? {
+          kind: lm.kind,
+          content: lm.deleted_at ? "Message supprimé" : (lm.content ?? (lm.kind === "voice" ? "Note vocale" : "")),
+          sender_id: lm.sender_id, created_at: lm.created_at,
+        } : null,
+      };
+    });
+  });
+
+// Admin-only: read any conversation's messages without joining as participant.
+export const listMessagesAsAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ conversationId: z.string().uuid(), limit: z.number().int().min(1).max(200).default(100) }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    if (!(await isAdminUser(supabase, userId))) throw new Error("Admin only");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: msgs, error } = await supabaseAdmin
+      .from("messages")
+      .select("id,conversation_id,sender_id,kind,content,voice_url,voice_duration_ms,media_url,media_thumb_url,media_mime,edited_at,deleted_at,created_at,call_id")
+      .eq("conversation_id", data.conversationId)
+      .order("created_at", { ascending: true })
+      .limit(data.limit);
+    if (error) throw new Error(error.message);
+    const out: any[] = [];
+    for (const m of msgs ?? []) {
+      let voiceSigned = null, mediaSigned = null, thumbSigned = null;
+      if (m.kind === "voice" && m.voice_url) {
+        const { data: s } = await supabaseAdmin.storage.from("voice-notes").createSignedUrl(m.voice_url, 3600);
+        voiceSigned = s?.signedUrl ?? null;
+      }
+      if ((m.kind === "image" || m.kind === "sticker") && m.media_url) {
+        const { data: s } = await supabaseAdmin.storage.from("chat-media").createSignedUrl(m.media_url, 3600);
+        mediaSigned = s?.signedUrl ?? null;
+        if (m.media_thumb_url) {
+          const { data: t } = await supabaseAdmin.storage.from("chat-media").createSignedUrl(m.media_thumb_url, 3600);
+          thumbSigned = t?.signedUrl ?? null;
+        }
+      }
+      out.push({ ...m, voice_signed_url: voiceSigned, media_signed_url: mediaSigned, media_thumb_signed_url: thumbSigned, status: "read" });
+    }
+    return out;
+  });
+
 export const listConversations = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

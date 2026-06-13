@@ -1,21 +1,37 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { listPickups, confirmPickup } from "@/lib/sales.functions";
-import { fmtMoney, getArticleLabel, STATUS_META, type SaleStatus, waLink } from "@/lib/config";
+import { useMemo, useState } from "react";
+import {
+  listPickups, confirmPickup, createSupplierPickup, listSupplierPickups,
+} from "@/lib/sales.functions";
+import { getMe } from "@/lib/auth.functions";
+import { ARTICLES, COLORS, fmtMoney, getArticleLabel, STATUS_META, type SaleStatus, waLink } from "@/lib/config";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Check, MessageCircle, Store } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Check, MessageCircle, Store, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/pickups")({
   component: PickupsPage,
 });
 
+type ItemDraft = { article: string; dimension: string; color: string; amount: string };
+const emptyItem = (): ItemDraft => ({ article: "", dimension: "", color: "", amount: "" });
+
 function PickupsPage() {
   const fn = useServerFn(listPickups);
   const confirm = useServerFn(confirmPickup);
+  const meFn = useServerFn(getMe);
   const qc = useQueryClient();
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => meFn() });
+  const isSupplier = !!(me as any)?.isSupplier;
+
   const { data: items = [] } = useQuery({
     queryKey: ["pickups"], queryFn: () => fn(), staleTime: 30_000,
   });
@@ -28,70 +44,282 @@ function PickupsPage() {
   const pending = items.filter((s: any) => s.status === "ready_for_pickup");
   const done = items.filter((s: any) => s.status === "picked_up");
 
+  const [tab, setTab] = useState<"pending" | "mine">("pending");
+
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-2xl font-bold flex items-center gap-2">
-          <Store className="w-5 h-5" /> Retraits boutique
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {pending.length} en attente · {done.length} retirés
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-bold flex items-center gap-2">
+            <Store className="w-5 h-5" /> Retraits boutique
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {pending.length} en attente · {done.length} retirés
+          </p>
+        </div>
+        {isSupplier && <NewSupplierPickupDialog />}
       </div>
 
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold uppercase text-muted-foreground">En attente</h3>
-        {pending.map((s: any) => {
-          const meta = STATUS_META[s.status as SaleStatus];
-          return (
-            <Card key={s.id} className="p-4 rounded-2xl shadow-sm">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${meta.className}`}>
-                    {meta.emoji} {meta.label}
-                  </span>
-                  <div className="mt-2 font-semibold">{getArticleLabel(s.article)} · {s.dimension}</div>
-                  {s.color && s.color !== "—" && <div className="text-sm text-muted-foreground">Couleur: {s.color}</div>}
-                  <div className="text-sm mt-1">
-                    <a href={waLink(s.client_phone)} target="_blank" rel="noreferrer"
-                      className="text-primary font-medium inline-flex items-center gap-1">
-                      <MessageCircle className="w-3.5 h-3.5" /> {s.client_phone}
-                    </a>
-                  </div>
-                </div>
-                <div className="text-right font-bold text-lg">{fmtMoney(Number(s.amount))}</div>
-              </div>
-              <Button className="mt-3 w-full bg-status-delivered hover:bg-status-delivered/90 rounded-xl"
-                onClick={() => m.mutate(s.id)} disabled={m.isPending}>
-                <Check className="w-4 h-4 mr-1" /> Confirmer retrait client
-              </Button>
-            </Card>
-          );
-        })}
-        {pending.length === 0 && <p className="text-sm text-muted-foreground py-6 text-center">Aucun retrait en attente.</p>}
-      </section>
+      {isSupplier ? (
+        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
+          <TabsList className="grid grid-cols-2 w-full rounded-xl">
+            <TabsTrigger value="pending" className="rounded-lg">🏪 En attente</TabsTrigger>
+            <TabsTrigger value="mine" className="rounded-lg">📋 Retraits ajoutés</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      ) : null}
 
-      {done.length > 0 && (
-        <section className="space-y-3">
-          <h3 className="text-sm font-semibold uppercase text-muted-foreground">Récents retirés</h3>
-          {done.slice(0, 20).map((s: any) => (
-            <Card key={s.id} className="p-3 rounded-2xl flex justify-between items-center">
-              <div className="text-sm">
-                <div className="font-medium">{getArticleLabel(s.article)} · {s.dimension}</div>
-                <div className="text-xs text-muted-foreground">{s.client_phone}</div>
-              </div>
-              <div className="text-right">
-                <div className="font-semibold">{fmtMoney(Number(s.amount))}</div>
-                {s.delivered_at && (
-                  <div className="text-[10px] text-muted-foreground">
-                    {new Date(s.delivered_at).toLocaleString("fr-FR")}
+      {(!isSupplier || tab === "pending") && (
+        <>
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold uppercase text-muted-foreground">En attente</h3>
+            {pending.map((s: any) => {
+              const meta = STATUS_META[s.status as SaleStatus];
+              return (
+                <Card key={s.id} className="p-4 rounded-2xl shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${meta.className}`}>
+                        {meta.emoji} {meta.label}
+                      </span>
+                      <div className="mt-2 font-semibold">{getArticleLabel(s.article)} · {s.dimension}</div>
+                      {s.color && s.color !== "—" && <div className="text-sm text-muted-foreground">Couleur: {s.color}</div>}
+                      {s.client_phone && s.client_phone !== "—" && (
+                        <div className="text-sm mt-1">
+                          <a href={waLink(s.client_phone)} target="_blank" rel="noreferrer"
+                            className="text-primary font-medium inline-flex items-center gap-1">
+                            <MessageCircle className="w-3.5 h-3.5" /> {s.client_phone}
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-right font-bold text-lg">{fmtMoney(Number(s.amount))}</div>
                   </div>
-                )}
-              </div>
-            </Card>
-          ))}
-        </section>
+                  <Button className="mt-3 w-full bg-status-delivered hover:bg-status-delivered/90 rounded-xl"
+                    onClick={() => m.mutate(s.id)} disabled={m.isPending}>
+                    <Check className="w-4 h-4 mr-1" /> Confirmer retrait client
+                  </Button>
+                </Card>
+              );
+            })}
+            {pending.length === 0 && <p className="text-sm text-muted-foreground py-6 text-center">Aucun retrait en attente.</p>}
+          </section>
+
+          {!isSupplier && done.length > 0 && (
+            <section className="space-y-3">
+              <h3 className="text-sm font-semibold uppercase text-muted-foreground">Récents retirés</h3>
+              {done.slice(0, 20).map((s: any) => (
+                <Card key={s.id} className="p-3 rounded-2xl flex justify-between items-center">
+                  <div className="text-sm">
+                    <div className="font-medium">{getArticleLabel(s.article)} · {s.dimension}</div>
+                    <div className="text-xs text-muted-foreground">{s.client_phone}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-semibold">{fmtMoney(Number(s.amount))}</div>
+                    {s.delivered_at && (
+                      <div className="text-[10px] text-muted-foreground">
+                        {new Date(s.delivered_at).toLocaleString("fr-FR")}
+                      </div>
+                    )}
+                  </div>
+                </Card>
+              ))}
+            </section>
+          )}
+        </>
+      )}
+
+      {isSupplier && tab === "mine" && <SupplierAddedPickups />}
+    </div>
+  );
+}
+
+function SupplierAddedPickups() {
+  const [date, setDate] = useState("");
+  const listFn = useServerFn(listSupplierPickups);
+  const { data: items = [], isFetching } = useQuery({
+    queryKey: ["supplier-pickups", date],
+    queryFn: () => listFn({ data: { date: date || undefined } }),
+    staleTime: 15_000,
+  });
+  const total = useMemo(() => (items as any[]).reduce((s, x) => s + Number(x.amount || 0), 0), [items]);
+
+  return (
+    <div className="space-y-3">
+      <Card className="p-3 rounded-2xl">
+        <div className="flex items-center gap-2">
+          <Label className="text-xs">Filtrer par date :</Label>
+          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)}
+            className="h-8 max-w-[180px]" />
+          {date && (
+            <Button size="sm" variant="ghost" onClick={() => setDate("")}>
+              <X className="w-4 h-4" />
+            </Button>
+          )}
+        </div>
+        <div className="text-xs text-muted-foreground mt-2">
+          {(items as any[]).length} retrait(s){date ? ` du ${date}` : ""} · Total : <b>{fmtMoney(total)}</b>
+        </div>
+      </Card>
+      {isFetching && <p className="text-xs text-center text-muted-foreground">Chargement…</p>}
+      {(items as any[]).map((s: any) => (
+        <Card key={s.id} className="p-3 rounded-2xl flex justify-between items-center">
+          <div className="text-sm min-w-0">
+            <div className="font-medium">{getArticleLabel(s.article)} · {s.dimension}</div>
+            {s.color && s.color !== "—" && <div className="text-xs text-muted-foreground">Couleur: {s.color}</div>}
+            {s.second_item && <div className="text-xs text-muted-foreground">+ {getArticleLabel(s.second_item.article)} · {s.second_item.dimension}</div>}
+            {s.third_item && <div className="text-xs text-muted-foreground">+ {getArticleLabel(s.third_item.article)} · {s.third_item.dimension}</div>}
+            <div className="text-[10px] text-muted-foreground mt-1">
+              {new Date(s.created_at).toLocaleString("fr-FR")}
+            </div>
+          </div>
+          <div className="text-right font-bold">{fmtMoney(Number(s.amount))}</div>
+        </Card>
+      ))}
+      {!isFetching && (items as any[]).length === 0 && (
+        <p className="text-center text-muted-foreground py-12 text-sm">Aucun retrait ajouté{date ? ` ce jour-là` : ""}.</p>
       )}
     </div>
+  );
+}
+
+function PickupItemForm({ item, onChange }: { item: ItemDraft; onChange: (it: ItemDraft) => void }) {
+  const isTv = item.article === "television";
+  const dims = item.article && ARTICLES[item.article] ? ARTICLES[item.article].dimensions : [];
+  return (
+    <div className="space-y-3 rounded-xl border p-3 bg-card">
+      <div className="space-y-1.5">
+        <Label>Article</Label>
+        <Select value={item.article} onValueChange={(v) => onChange({ ...item, article: v, dimension: "", color: "" })}>
+          <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
+          <SelectContent>
+            {Object.entries(ARTICLES).filter(([k]) => k !== "autre" && k !== "television").map(([k, v]) => (
+              <SelectItem key={k} value={k}>{v.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {item.article && !isTv && (
+        <div className="space-y-1.5">
+          <Label>Dimension</Label>
+          <Select value={item.dimension} onValueChange={(v) => onChange({ ...item, dimension: v })}>
+            <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
+            <SelectContent>
+              {dims.map((d) => <SelectItem key={d.label} value={d.label}>{d.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      {item.article && !isTv && (
+        <div className="space-y-1.5">
+          <Label>Couleur</Label>
+          <Select value={item.color} onValueChange={(v) => onChange({ ...item, color: v })}>
+            <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
+            <SelectContent>
+              {COLORS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      <div className="space-y-1.5">
+        <Label>Montant (FCFA)</Label>
+        <Input type="number" min="0" inputMode="numeric" value={item.amount}
+          onChange={(e) => onChange({ ...item, amount: e.target.value })} />
+      </div>
+    </div>
+  );
+}
+
+function NewSupplierPickupDialog() {
+  const [open, setOpen] = useState(false);
+  const [main, setMain] = useState<ItemDraft>(emptyItem());
+  const [second, setSecond] = useState<ItemDraft | null>(null);
+  const [third, setThird] = useState<ItemDraft | null>(null);
+  const qc = useQueryClient();
+  const fn = useServerFn(createSupplierPickup);
+
+  function payload(it: ItemDraft) {
+    return {
+      article: it.article,
+      dimension: it.dimension,
+      color: it.color || null,
+      amount: Number(it.amount),
+    };
+  }
+  const itemOk = (it: ItemDraft) =>
+    !!it.article && !!it.dimension && !!it.color && !!it.amount && Number(it.amount) > 0;
+
+  const create = useMutation({
+    mutationFn: () => fn({
+      data: {
+        main: payload(main),
+        second_item: second && itemOk(second) ? payload(second) : undefined,
+        third_item: third && itemOk(third) ? payload(third) : undefined,
+      },
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries();
+      toast.success("✅ Retrait ajouté");
+      setOpen(false);
+      setMain(emptyItem()); setSecond(null); setThird(null);
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const disabled = create.isPending || !itemOk(main)
+    || (!!second && !itemOk(second)) || (!!third && !itemOk(third));
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button className="rounded-xl"><Plus className="w-4 h-4 mr-1" /> Ajouter Retrait</Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+        <DialogHeader><DialogTitle>Nouveau retrait</DialogTitle></DialogHeader>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+          <PickupItemForm item={main} onChange={setMain} />
+          {!second ? (
+            <Button type="button" variant="outline" className="w-full rounded-xl"
+              onClick={() => setSecond(emptyItem())}>
+              <Plus className="w-4 h-4 mr-1" /> Ajouter un 2e article
+            </Button>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-sm font-semibold">2e article</Label>
+                <Button type="button" variant="ghost" size="sm"
+                  onClick={() => { setSecond(null); setThird(null); }}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+              <PickupItemForm item={second} onChange={setSecond} />
+            </div>
+          )}
+          {second && !third && (
+            <Button type="button" variant="outline" className="w-full rounded-xl"
+              onClick={() => setThird(emptyItem())}>
+              <Plus className="w-4 h-4 mr-1" /> Ajouter un 3e article
+            </Button>
+          )}
+          {third && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-sm font-semibold">3e article</Label>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setThird(null)}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+              <PickupItemForm item={third} onChange={setThird} />
+            </div>
+          )}
+          <p className="text-[11px] text-muted-foreground text-center italic">
+            ✅ Statut automatique : Retiré
+          </p>
+          <Button type="submit" className="w-full rounded-xl" disabled={disabled}>
+            {create.isPending ? "..." : "Valider le retrait"}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

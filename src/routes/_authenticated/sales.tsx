@@ -461,6 +461,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
   const [third, setThird] = useState<ItemDraft | null>(null);
   const [phone, setPhone] = useState("+229");
   const [date, setDate] = useState("");
+  const [time, setTime] = useState(""); // HH:mm — optional delivery time
   const [walkIn, setWalkIn] = useState(false);
   const [assignedTo, setAssignedTo] = useState("");
 
@@ -506,6 +507,7 @@ const create = useMutation({
       ...toPayload(main),
       client_phone: phone,
       scheduled_delivery_date: walkIn ? null : (date || null),
+      delivery_time: walkIn ? null : (time || null),
       assigned_to: walkIn ? null : (assignedTo || null),
       is_pickup: walkIn,
       walk_in: false,
@@ -523,7 +525,7 @@ const create = useMutation({
     setOpen(false);
     setMain(emptyItem()); setSecond(null); setThird(null);
     setPhone("+229");
-    setDate(""); setAssignedTo(""); setWalkIn(false);
+    setDate(""); setTime(""); setAssignedTo(""); setWalkIn(false);
   },
     onError: (e: any) => toast.error(e.message),
   });
@@ -638,6 +640,19 @@ const create = useMutation({
               <div className="space-y-1.5">
                 <Label>Date de livraison (optionnel)</Label>
                 <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>🕒 Heure de livraison (optionnel)</Label>
+                <Input
+                  type="time"
+                  step={300}
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  className="font-mono"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Permet de prioriser les livraisons urgentes pour le livreur.
+                </p>
               </div>
             </>
           )}
