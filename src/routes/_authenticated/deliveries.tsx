@@ -40,17 +40,38 @@ function DeliveriesPage() {
 
   // "En cours" = active delivery flow ; "Livré" = finalized
   const inProgressStatuses = ["en_cours", "discussion_delivery", "in_delivery", "issue_reported"];
-  const filtered = useMemo(() => items.filter((s: any) => {
-    if (tab === "en_cours") {
-      return inProgressStatuses.includes(s.status);
+
+  // Compute proximity score: deliveries with delivery_time today come first
+  // (urgent / late first), then deliveries without time, then by creation date.
+  function proximityKey(s: any): number {
+    const t: string | null = s.delivery_time;
+    if (!t) return Number.MAX_SAFE_INTEGER - 1;
+    const today = new Date();
+    const [hh, mm] = t.split(":").map((n: string) => parseInt(n, 10));
+    const target = new Date(today);
+    if (s.scheduled_delivery_date) {
+      const [y, mo, d] = s.scheduled_delivery_date.split("-").map((n: string) => parseInt(n, 10));
+      target.setFullYear(y, mo - 1, d);
     }
-    if (tab === "livre") {
-      if (s.status !== "livre") return false;
-      if (isDelivery) return s.assigned_to === myId;
-      return true;
-    }
-    return false;
-  }), [items, tab, isDelivery, myId]);
+    target.setHours(hh || 0, mm || 0, 0, 0);
+    // Distance in minutes; late deliveries (negative diff) become very small (urgent)
+    const diffMin = (target.getTime() - Date.now()) / 60000;
+    return diffMin < 0 ? diffMin - 1_000_000 : diffMin; // late first
+  }
+
+  const filtered = useMemo(() => {
+    const base = items.filter((s: any) => {
+      if (tab === "en_cours") return inProgressStatuses.includes(s.status);
+      if (tab === "livre") {
+        if (s.status !== "livre") return false;
+        if (isDelivery) return s.assigned_to === myId;
+        return true;
+      }
+      return false;
+    });
+    if (tab !== "en_cours") return base;
+    return [...base].sort((a, b) => proximityKey(a) - proximityKey(b));
+  }, [items, tab, isDelivery, myId]);
 
   const m = useMutation({
     mutationFn: (id: string) => confirm({ data: { id } }),
