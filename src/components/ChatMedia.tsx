@@ -29,12 +29,19 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
   const [dur, setDur] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [speed, setSpeed] = useState<1 | 1.25 | 1.5 | 2>(1);
+  const SPEEDS: (1 | 1.25 | 1.5 | 2)[] = [1, 1.25, 1.5, 2];
 
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
     return registerAudio(el);
   }, []);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (el) el.playbackRate = speed;
+  }, [speed]);
 
   useEffect(() => {
     return () => {
@@ -51,6 +58,7 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
     pauseOthers(el);
     try {
       if (el.readyState < 2) setLoading(true);
+      el.playbackRate = speed;
       await el.play();
     } catch {
       setError("Lecture refusée");
@@ -59,13 +67,19 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
     }
   }
 
-  function onSeek(e: React.MouseEvent<HTMLDivElement>) {
+  function onSeek(e: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) {
     const el = audioRef.current;
     if (!el || !isFinite(dur) || dur <= 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+    const clientX = "touches" in e ? e.touches[0].clientX : e.clientX;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     el.currentTime = ratio * dur;
     setPos(el.currentTime);
+  }
+
+  function cycleSpeed() {
+    const idx = SPEEDS.indexOf(speed);
+    setSpeed(SPEEDS[(idx + 1) % SPEEDS.length]);
   }
 
   const fmt = (s: number) => {
@@ -79,7 +93,7 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
   const bars = 32;
 
   return (
-    <div className={`flex items-center gap-2 min-w-[220px] max-w-[280px] ${mine ? "text-primary-foreground" : ""}`}>
+    <div className={`flex items-center gap-2 min-w-[240px] max-w-[300px] ${mine ? "text-primary-foreground" : ""}`}>
       <button
         type="button"
         onClick={toggle}
@@ -96,8 +110,10 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
       </button>
       <div className="flex-1 min-w-0">
         <div
-          className="relative h-6 cursor-pointer flex items-center gap-[2px]"
+          className="relative h-6 cursor-pointer flex items-center gap-[2px] touch-none"
           onClick={onSeek}
+          onTouchStart={onSeek}
+          onTouchMove={onSeek}
           role="slider"
           aria-valuenow={Math.round(progress)}
           aria-valuemin={0}
@@ -124,6 +140,17 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
           <span>{dur > 0 ? fmt(dur) : "--:--"}</span>
         </div>
       </div>
+      <button
+        type="button"
+        onClick={cycleSpeed}
+        className={`shrink-0 text-[10px] font-semibold rounded-full px-2 py-1 transition ${
+          mine ? "bg-primary-foreground/20 hover:bg-primary-foreground/30"
+               : "bg-primary/10 hover:bg-primary/20 text-primary"
+        }`}
+        title="Vitesse de lecture"
+      >
+        {speed}×
+      </button>
       <audio
         ref={audioRef}
         src={audioSrc}
