@@ -16,7 +16,6 @@ export const Route = createFileRoute("/_authenticated/admin-messages")({
 });
 
 function AdminMessagesPage() {
-  function AdminMessagesPage() {
   const meFn = useServerFn(getMe);
   const listFn = useServerFn(listAllConversations);
   const msgsFn = useServerFn(listMessagesAsAdmin);
