@@ -10,7 +10,7 @@ import { GlobalCallProvider } from "@/components/GlobalCallProvider";
 import { PresenceHeartbeat } from "@/components/Presence";
 import {
   LayoutDashboard, ShoppingBag, Truck, Wallet, History, LogOut, Trash2,
-  PiggyBank, UserCog, Trophy, Store, MessageCircle,
+  PiggyBank, UserCog, Trophy, Store, MessageCircle, Eye,
 } from "lucide-react";
 import { useEffect } from "react";
 
