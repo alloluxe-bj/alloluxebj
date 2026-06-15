@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { listOtherIncome, createOtherIncome, softDeleteOtherIncome } from "@/lib/other_income.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,14 @@ function RealIncomes() {
   const deleteFn = useServerFn(softDeleteOtherIncome);
   const qc = useQueryClient();
   const { data: items = [] } = useQuery({ queryKey: ["other-income"], queryFn: () => fn(), staleTime: 30_000 });
-  const total = items.reduce((a: number, e: any) => a + Number(e.amount), 0);
+  const [fDate, setFDate] = useState("");
+  const [fQ, setFQ] = useState("");
+  const filtered = useMemo(() => (items as any[]).filter((e: any) => {
+    if (fDate && !String(e.date ?? "").startsWith(fDate)) return false;
+    if (fQ && !String(e.title ?? "").toLowerCase().includes(fQ.toLowerCase().trim())) return false;
+    return true;
+  }), [items, fDate, fQ]);
+  const total = filtered.reduce((a: number, e: any) => a + Number(e.amount), 0);
   const del = useMutation({
     mutationFn: (id: string) => deleteFn({ data: { id } }),
     onSuccess: () => { qc.invalidateQueries(); toast.success("Entrée déplacée vers la corbeille"); },
@@ -51,12 +58,18 @@ function RealIncomes() {
   });
   return (
     <div className="space-y-4">
+      <Card className="p-3 rounded-2xl">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <Input type="date" value={fDate} onChange={(e) => setFDate(e.target.value)} className="h-9" />
+          <Input value={fQ} onChange={(e) => setFQ(e.target.value)} className="h-9" placeholder="🔍 Rechercher…" />
+        </div>
+      </Card>
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">Total: <span className="text-profit font-medium">{fmtMoney(total)}</span></p>
         <NewIncomeDialog />
       </div>
       <div className="space-y-3">
-        {items.map((e: any) => (
+        {filtered.map((e: any) => (
           <Card key={e.id} className="p-4 rounded-2xl shadow-sm flex justify-between items-start gap-3">
             <div className="flex-1 min-w-0">
               <div className="font-semibold">{e.title}</div>
@@ -74,7 +87,7 @@ function RealIncomes() {
             </div>
           </Card>
         ))}
-        {items.length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune entrée.</p>}
+        {filtered.length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune entrée.</p>}
       </div>
     </div>
   );
