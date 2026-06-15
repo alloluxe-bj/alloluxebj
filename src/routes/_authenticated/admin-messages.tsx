@@ -1,14 +1,16 @@
 // Admin-only silent observer view of every conversation in the app.
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { listAllConversations, listMessagesAsAdmin } from "@/lib/messaging.functions";
+import { listAllConversations, listMessagesAsAdmin, deleteOrphanConversation } from "@/lib/messaging.functions";
 import { getMe } from "@/lib/auth.functions";
 import { VoicePlayer, ImageBubble, StickerBubble } from "@/components/ChatMedia";
-import { ArrowLeft, Eye, Users } from "lucide-react";
+import { ArrowLeft, Eye, Users, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/admin-messages")({
   ssr: false,
@@ -19,6 +21,8 @@ function AdminMessagesPage() {
   const meFn = useServerFn(getMe);
   const listFn = useServerFn(listAllConversations);
   const msgsFn = useServerFn(listMessagesAsAdmin);
+  const deleteFn = useServerFn(deleteOrphanConversation);
+  const qc = useQueryClient();
 
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => meFn() });
   const { data: convs = [], refetch } = useQuery({
@@ -29,6 +33,16 @@ function AdminMessagesPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const delMut = useMutation({
+    mutationFn: (id: string) => deleteFn({ data: { conversationId: id } }),
+    onSuccess: () => {
+      toast.success("Conversation supprimée");
+      qc.invalidateQueries({ queryKey: ["all-conversations"] });
+      setActiveId(null);
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
 
   // Real-time refresh on any new message anywhere
   useEffect(() => {
@@ -126,26 +140,47 @@ function AdminMessagesPage() {
       <Input placeholder="Rechercher par nom…" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="space-y-2">
         {filtered.map((c) => (
-          <button key={c.id} onClick={() => setActiveId(c.id)}
+          <div key={c.id}
             className="w-full bg-card rounded-xl p-3 border shadow-sm hover:bg-accent/40 text-left flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold">
-              {c.type === "group" ? <Users className="w-5 h-5" /> : (c.title?.charAt(0).toUpperCase() ?? "?")}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="font-medium truncate">{c.title}</div>
-              <div className="text-[11px] text-muted-foreground truncate">
-                {c.lastMessage
-                  ? (c.lastMessage.kind === "voice" ? "🎤 Note vocale"
-                    : c.lastMessage.kind === "image" ? "📷 Photo"
-                    : c.lastMessage.kind === "call" ? `📞 ${c.lastMessage.content}`
-                    : c.lastMessage.content)
-                  : "—"}
+            <button onClick={() => setActiveId(c.id)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
+              <div className="w-10 h-10 rounded-full bg-primary/15 text-primary flex items-center justify-center font-semibold shrink-0">
+                {c.type === "group" ? <Users className="w-5 h-5" /> : (c.title?.charAt(0).toUpperCase() ?? "?")}
               </div>
-            </div>
-            <div className="text-[10px] text-muted-foreground shrink-0">
-              {c.last_message_at && new Date(c.last_message_at).toLocaleDateString("fr-FR")}
-            </div>
-          </button>
+              <div className="flex-1 min-w-0">
+                <div className="font-medium truncate flex items-center gap-2">
+                  {c.title}
+                  {c.allInactive && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700">
+                      🗑️ Obsolète
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-muted-foreground truncate">
+                  {c.lastMessage
+                    ? (c.lastMessage.kind === "voice" ? "🎤 Note vocale"
+                      : c.lastMessage.kind === "image" ? "📷 Photo"
+                      : c.lastMessage.kind === "call" ? `📞 ${c.lastMessage.content}`
+                      : c.lastMessage.content)
+                    : "—"}
+                </div>
+              </div>
+              <div className="text-[10px] text-muted-foreground shrink-0">
+                {c.last_message_at && new Date(c.last_message_at).toLocaleDateString("fr-FR")}
+              </div>
+            </button>
+            {c.allInactive && (
+              <Button variant="ghost" size="icon" disabled={delMut.isPending}
+                onClick={() => {
+                  if (window.confirm("⚠️ Action irréversible.\n\nSupprimer définitivement cette conversation et tous ses messages ?")) {
+                    delMut.mutate(c.id);
+                  }
+                }}
+                className="text-destructive hover:bg-destructive/10 h-8 w-8 shrink-0"
+                title="Supprimer la conversation">
+                <Trash2 className="w-4 h-4" />
+              </Button>
+            )}
+          </div>
         ))}
         {filtered.length === 0 && (
           <p className="text-center text-muted-foreground py-12 text-sm">Aucune conversation.</p>
