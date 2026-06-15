@@ -130,3 +130,56 @@ export const getAssistantWeeklyChart = createServerFn({ method: "GET" })
     const weekGains = days.reduce((a, b) => a + b.gains, 0);
     return { days, week_gains: weekGains };
   });
+
+import { z } from "zod";
+
+// Weekly earnings history for one assistant — buckets sales by ISO week.
+export const getAssistantWeeklyHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({
+    assistantId: z.string().uuid(),
+    weeks: z.number().int().min(1).max(52).default(12),
+  }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
+    const myRoles = (roles ?? []).map((r: any) => r.role);
+    if (!myRoles.includes("admin") && !myRoles.includes("assistant")) {
+      throw new Error("Non autorisé");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const sinceMs = Date.now() - data.weeks * 7 * 86400000;
+    const { data: sales } = await supabaseAdmin
+      .from("sales")
+      .select("assistant_gain,amount,status,delivered_at")
+      .eq("assistant_id", data.assistantId)
+      .is("deleted_at", null)
+      .gte("delivered_at", new Date(sinceMs).toISOString())
+      .in("status", ["livre", "picked_up"])
+      .order("delivered_at", { ascending: false });
+
+    // Bucket by week starting Monday (FR convention)
+    function weekStart(d: Date): Date {
+      const x = new Date(d);
+      x.setHours(0, 0, 0, 0);
+      const day = (x.getDay() + 6) % 7; // 0 = Monday
+      x.setDate(x.getDate() - day);
+      return x;
+    }
+    const map = new Map<string, { start: string; end: string; gains: number; amount: number; count: number }>();
+    for (const s of sales ?? []) {
+      if (!s.delivered_at) continue;
+      const start = weekStart(new Date(s.delivered_at as string));
+      const key = start.toISOString().slice(0, 10);
+      const end = new Date(start); end.setDate(end.getDate() + 6);
+      const cur = map.get(key) ?? {
+        start: key, end: end.toISOString().slice(0, 10), gains: 0, amount: 0, count: 0,
+      };
+      cur.gains += Number(s.assistant_gain || 0);
+      cur.amount += Number(s.amount || 0);
+      cur.count += 1;
+      map.set(key, cur);
+    }
+    const weeks = Array.from(map.values()).sort((a, b) => b.start.localeCompare(a.start));
+    return { weeks };
+  });
