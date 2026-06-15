@@ -75,7 +75,7 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
           .gte("delivered_at", since).in("status", ["livre", "picked_up"]);
         const gains = (wk ?? []).reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
         weekTotal += gains;
-        teamGains.push({ full_name: p.full_name, week_gains: gains, week_sales: (wk ?? []).length });
+        teamGains.push({ full_name: (p.full_name ?? "") as string, week_gains: gains, week_sales: (wk ?? []).length });
       }
       teamGains.sort((a, b) => b.week_gains - a.week_gains);
     }
