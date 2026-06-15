@@ -12,6 +12,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { supabase } from "@/integrations/supabase/client";
 import { Toaster } from "@/components/ui/sonner";
+import { installVoiceAlerts } from "@/lib/voice-alerts";
 
 function NotFoundComponent() {
   return (
@@ -96,6 +97,7 @@ function RootComponent() {
 function AuthSync() {
   const router = useRouter();
   const qc = useQueryClient();
+  useEffect(() => { installVoiceAlerts(); }, []);
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       // Only react to identity transitions — NOT INITIAL_SESSION / TOKEN_REFRESHED,
