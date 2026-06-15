@@ -81,11 +81,11 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
     }
 
     const mapRow = (s: any) => ({
-      article: s.article,
-      dimension: s.dimension,
-      color: s.color,
-      date: s.delivered_at,
-      client_phone: s.client_phone,
+      article: s.article as string,
+      dimension: s.dimension as string,
+      color: (s.color ?? "") as string,
+      date: (s.delivered_at ?? "") as string,
+      client_phone: (s.client_phone ?? "") as string,
       amount: Number(s.amount),
       profit: Number(s.amount) - Number(s.supplier_price) - Number(s.assistant_gain || 0),
     });
