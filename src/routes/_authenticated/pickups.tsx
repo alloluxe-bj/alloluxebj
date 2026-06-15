@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Check, MessageCircle, Store, Plus, X } from "lucide-react";
+import { Check, MessageCircle, Store, Plus, X, Filter } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/pickups")({
@@ -41,8 +41,42 @@ function PickupsPage() {
     onError: (e: any) => toast.error(e.message),
   });
 
-  const pending = items.filter((s: any) => s.status === "ready_for_pickup");
-  const done = items.filter((s: any) => s.status === "picked_up");
+  // Filters
+  const [fDate, setFDate] = useState("");
+  const [fWeek, setFWeek] = useState(""); // YYYY-Www
+  const [fArticle, setFArticle] = useState("");
+  const [fPhone, setFPhone] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+  const filtersActive = !!(fDate || fWeek || fArticle || fPhone);
+  function resetFilters() { setFDate(""); setFWeek(""); setFArticle(""); setFPhone(""); }
+
+  function inSelectedWeek(dateStr: string): boolean {
+    if (!fWeek) return true;
+    const [yStr, wStr] = fWeek.split("-W");
+    const year = parseInt(yStr, 10);
+    const week = parseInt(wStr, 10);
+    // ISO week: week 1 contains the first Thursday of the year
+    const jan4 = new Date(year, 0, 4);
+    const jan4Day = (jan4.getDay() + 6) % 7; // Mon=0
+    const weekStart = new Date(jan4);
+    weekStart.setDate(jan4.getDate() - jan4Day + (week - 1) * 7);
+    const weekEnd = new Date(weekStart); weekEnd.setDate(weekStart.getDate() + 6);
+    const d = new Date(dateStr);
+    return d >= weekStart && d <= weekEnd;
+  }
+  function applyFilters(s: any): boolean {
+    if (fArticle && s.article !== fArticle) return false;
+    if (fPhone && !String(s.client_phone ?? "").toLowerCase().includes(fPhone.toLowerCase().trim())) return false;
+    const ref = s.delivered_at ?? s.created_at;
+    if (fDate && !String(ref ?? "").startsWith(fDate)) return false;
+    if (fWeek && !inSelectedWeek(ref)) return false;
+    return true;
+  }
+
+  const filteredItems = useMemo(() => (items as any[]).filter(applyFilters),
+    [items, fDate, fWeek, fArticle, fPhone]);
+  const pending = filteredItems.filter((s: any) => s.status === "ready_for_pickup");
+  const done = filteredItems.filter((s: any) => s.status === "picked_up");
 
   const [tab, setTab] = useState<"pending" | "mine">("pending");
 
@@ -57,8 +91,51 @@ function PickupsPage() {
             {pending.length} en attente · {done.length} retirés
           </p>
         </div>
-        {isSupplier && <NewSupplierPickupDialog />}
+        <div className="flex items-center gap-2">
+          <Button variant={filtersActive ? "default" : "outline"} size="sm" className="rounded-xl"
+            onClick={() => setShowFilters((v) => !v)}>
+            <Filter className="w-4 h-4 mr-1" />
+            {filtersActive ? "Filtres actifs" : "Filtres"}
+          </Button>
+          {isSupplier && <NewSupplierPickupDialog />}
+        </div>
       </div>
+
+      {showFilters && (
+        <Card className="p-3 rounded-2xl space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <Label className="text-[11px]">📅 Date</Label>
+              <Input type="date" value={fDate} onChange={(e) => { setFDate(e.target.value); if (e.target.value) setFWeek(""); }} className="h-9" />
+            </div>
+            <div>
+              <Label className="text-[11px]">📆 Semaine</Label>
+              <Input type="week" value={fWeek} onChange={(e) => { setFWeek(e.target.value); if (e.target.value) setFDate(""); }} className="h-9" />
+            </div>
+            <div>
+              <Label className="text-[11px]">📦 Article</Label>
+              <Select value={fArticle || "__all__"} onValueChange={(v) => setFArticle(v === "__all__" ? "" : v)}>
+                <SelectTrigger className="h-9"><SelectValue placeholder="Tous" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">Tous les articles</SelectItem>
+                  {Object.entries(ARTICLES).filter(([k]) => k !== "autre").map(([k, v]) => (
+                    <SelectItem key={k} value={k}>{v.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-[11px]">🔢 Numéro client</Label>
+              <Input value={fPhone} onChange={(e) => setFPhone(e.target.value)} inputMode="tel" className="h-9" />
+            </div>
+          </div>
+          {filtersActive && (
+            <Button variant="ghost" size="sm" onClick={resetFilters} className="text-xs">
+              <X className="w-3 h-3 mr-1" /> Réinitialiser
+            </Button>
+          )}
+        </Card>
+      )}
 
       {isSupplier ? (
         <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
