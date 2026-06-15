@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { listExpenses, createExpense, updateExpense, softDeleteExpense } from "@/lib/expenses.functions";
 import {
   listForecasts, createForecast, updateForecast, confirmForecast, deleteForecast,
@@ -46,7 +46,14 @@ function RealExpenses() {
   const qc = useQueryClient();
   const { data: items = [] } = useQuery({ queryKey: ["expenses"], queryFn: () => fn(), staleTime: 30_000 });
   const [editing, setEditing] = useState<any | null>(null);
-  const total = items.reduce((a: number, e: any) => a + Number(e.amount), 0);
+  const [fDate, setFDate] = useState("");
+  const [fQ, setFQ] = useState("");
+  const filtered = useMemo(() => (items as any[]).filter((e: any) => {
+    if (fDate && !String(e.date ?? "").startsWith(fDate)) return false;
+    if (fQ && !String(e.title ?? "").toLowerCase().includes(fQ.toLowerCase().trim())) return false;
+    return true;
+  }), [items, fDate, fQ]);
+  const total = filtered.reduce((a: number, e: any) => a + Number(e.amount), 0);
   const del = useMutation({
     mutationFn: (id: string) => deleteFn({ data: { id } }),
     onSuccess: () => { qc.invalidateQueries(); toast.success("Déplacée vers la corbeille"); },
@@ -55,12 +62,18 @@ function RealExpenses() {
 
   return (
     <div className="space-y-4">
+      <Card className="p-3 rounded-2xl">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <Input type="date" value={fDate} onChange={(e) => setFDate(e.target.value)} className="h-9" placeholder="Date" />
+          <Input value={fQ} onChange={(e) => setFQ(e.target.value)} className="h-9" placeholder="🔍 Rechercher dans le titre…" />
+        </div>
+      </Card>
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">Total: <span className="text-loss font-medium">{fmtMoney(total)}</span></p>
         <ExpenseDialog />
       </div>
       <div className="space-y-3">
-        {items.map((e: any) => (
+        {filtered.map((e: any) => (
           <Card key={e.id} className="p-4 rounded-2xl shadow-sm flex justify-between items-start gap-3">
             <div className="flex-1 min-w-0">
               <div className="font-semibold">{e.title}</div>
@@ -83,7 +96,7 @@ function RealExpenses() {
             </div>
           </Card>
         ))}
-        {items.length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune dépense.</p>}
+        {filtered.length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune dépense.</p>}
       </div>
       {editing && <ExpenseDialog initial={editing} onClose={() => setEditing(null)} />}
     </div>

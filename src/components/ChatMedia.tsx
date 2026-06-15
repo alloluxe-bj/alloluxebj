@@ -19,7 +19,22 @@ function pauseOthers(except: HTMLAudioElement) {
  *  - Single-instance global: playing one voice note pauses any other.
  *  - WhatsApp-style waveform with click-to-seek.
  */
-export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean }) {
+/** Smart auto-play coordination for consecutive same-sender voice notes.
+ *  When a voice ends naturally, it dispatches a 'voice-autoplay' event to the
+ *  next message id. Any pause/seek triggered manually breaks the chain. */
+const VOICE_AUTOPLAY_EVENT = "voice-autoplay";
+
+export function VoicePlayer({
+  src, mine, id, nextId, autoChain,
+}: {
+  src: string | null; mine?: boolean;
+  /** Stable message id, used to receive auto-play events. */
+  id?: string;
+  /** Next consecutive voice message id from the same sender, if any. */
+  nextId?: string | null;
+  /** Whether to participate in the auto-chain (default true). */
+  autoChain?: boolean;
+}) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const stableSrcRef = useRef<string | null>(null);
   if (src && !stableSrcRef.current) stableSrcRef.current = src;
@@ -50,6 +65,23 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
     };
   }, []);
 
+  // Listen for auto-play trigger targeted at this id
+  useEffect(() => {
+    if (!id || autoChain === false) return;
+    const handler = (e: Event) => {
+      const detail: any = (e as CustomEvent).detail;
+      if (!detail || detail.id !== id) return;
+      const el = audioRef.current;
+      if (!el) return;
+      pauseOthers(el);
+      setError(null);
+      el.playbackRate = speed;
+      el.play().catch(() => { /* autoplay blocked */ });
+    };
+    window.addEventListener(VOICE_AUTOPLAY_EVENT, handler as EventListener);
+    return () => window.removeEventListener(VOICE_AUTOPLAY_EVENT, handler as EventListener);
+  }, [id, autoChain, speed]);
+
   async function toggle() {
     const el = audioRef.current;
     if (!el) return;
@@ -64,6 +96,14 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
       setError("Lecture refusée");
     } finally {
       setLoading(false);
+    }
+  }
+
+  function handleEnded() {
+    setPlaying(false); setPos(0);
+    // Auto-chain: fire next id only when ended naturally
+    if (nextId && autoChain !== false) {
+      window.dispatchEvent(new CustomEvent(VOICE_AUTOPLAY_EVENT, { detail: { id: nextId } }));
     }
   }
 
@@ -162,7 +202,7 @@ export function VoicePlayer({ src, mine }: { src: string | null; mine?: boolean 
         onPause={() => setPlaying(false)}
         onWaiting={() => setLoading(true)}
         onCanPlay={() => setLoading(false)}
-        onEnded={() => { setPlaying(false); setPos(0); }}
+        onEnded={handleEnded}
         onError={() => { setError("Erreur de lecture"); setPlaying(false); setLoading(false); }}
       />
     </div>

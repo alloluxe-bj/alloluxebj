@@ -2,6 +2,7 @@
 import webpush from "web-push";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } from "./vapid.server";
+import { generateTtsAudioUrl } from "./tts.server";
 
 let configured = false;
 function ensureConfigured() {
@@ -19,7 +20,29 @@ export type PushPayload = {
   requireInteraction?: boolean;
   actions?: { action: string; title: string }[];
   data?: Record<string, unknown>;
+  /** When set, the server pre-generates a French TTS MP3 (ElevenLabs) and
+   *  attaches its URL to the push payload. The SW broadcasts it to any open
+   *  client which plays it immediately. When the app is closed/locked, the
+   *  system notification sound + vibration handle the alert. */
+  tts_text?: string;
 };
+
+async function buildBody(payload: PushPayload): Promise<string> {
+  let audioUrl: string | null = null;
+  // Speak the title + body for clearest alert, or the dedicated tts_text override
+  const text = payload.tts_text ?? `${payload.title}. ${payload.body ?? ""}`.trim();
+  if (text) audioUrl = await generateTtsAudioUrl(text);
+  return JSON.stringify({
+    title: payload.title,
+    body: payload.body,
+    url: payload.url,
+    tag: payload.tag,
+    icon: payload.icon,
+    requireInteraction: payload.requireInteraction,
+    actions: payload.actions,
+    data: { ...(payload.data || {}), audioUrl, ttsText: text || undefined },
+  });
+}
 
 export async function sendWebPushToUser(userId: string, payload: PushPayload): Promise<number> {
   ensureConfigured();
@@ -29,7 +52,7 @@ export async function sendWebPushToUser(userId: string, payload: PushPayload): P
     .eq("user_id", userId);
   if (!subs || !subs.length) return 0;
 
-  const body = JSON.stringify(payload);
+  const body = await buildBody(payload);
   let sent = 0;
   await Promise.allSettled(
     subs.map(async (s: any) => {
@@ -40,7 +63,6 @@ export async function sendWebPushToUser(userId: string, payload: PushPayload): P
         );
         sent++;
       } catch (err: any) {
-        // 410 Gone / 404 → subscription expired, clean up
         if (err && (err.statusCode === 410 || err.statusCode === 404)) {
           await supabaseAdmin.from("push_subscriptions").delete().eq("id", s.id);
         }
@@ -56,7 +78,6 @@ export async function sendWebPushToUsers(userIds: string[], payload: PushPayload
   return total;
 }
 
-// Send to all users having any of the given roles
 export async function sendWebPushToRole(role: "admin" | "assistant" | "delivery" | "supplier", payload: PushPayload): Promise<number> {
   const { data: roles } = await supabaseAdmin
     .from("user_roles").select("user_id").eq("role", role as any);

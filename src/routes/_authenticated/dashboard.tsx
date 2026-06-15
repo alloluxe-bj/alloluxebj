@@ -5,8 +5,8 @@ import { useState } from "react";
 import { getDashboard } from "@/lib/dashboard.functions";
 import { getMe } from "@/lib/auth.functions";
 import { getAdminWeeklyChart } from "@/lib/team.functions";
-import { exportLivredLast6Days } from "@/lib/export.functions";
-import { generateReportPdf } from "@/lib/receipt";
+import { exportWeeklyReport } from "@/lib/export.functions";
+import { generateWeeklyReportPdf } from "@/lib/receipt";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fmtMoney, getArticleLabel } from "@/lib/config";
@@ -49,7 +49,7 @@ const RANGES = [
 function DashboardPage() {
   const [range, setRange] = useState<"7" | "30" | "90" | "180" | "365">("30");
   const fn = useServerFn(getDashboard);
-  const exportFn = useServerFn(exportLivredLast6Days);
+  const exportFn = useServerFn(exportWeeklyReport);
   const { data } = useQuery({
     queryKey: ["dashboard", range],
     queryFn: () => fn({ data: { range } }),
@@ -65,18 +65,38 @@ function DashboardPage() {
 
   async function downloadCsv() {
     try {
-      const rows = await exportFn();
-      if (!rows.length) { toast.info("Aucune vente livrée sur les 6 derniers jours."); return; }
-      const header = ["Article", "Dimension", "Couleur", "Date", "Montant (FCFA)", "Profit (FCFA)"];
-      const total = rows.reduce((a: number, r: any) => a + r.profit, 0);
-      const lines = [
-        header.join(","),
-        ...rows.map((r: any) =>
-          [getArticleLabel(r.article), r.dimension, r.color,
-           new Date(r.date).toLocaleString("fr-FR"), r.amount, r.profit]
-            .map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")),
-        `"","","","TOTAL","",${total}`,
-      ];
+      const report = await exportFn();
+      if (!report.delivered.length && !report.pickedUp.length && !report.teamGains.length) {
+        toast.info("Aucune donnée sur les 7 derniers jours."); return;
+      }
+      const lines: string[] = [];
+      lines.push("=== VENTES LIVRÉES (7 derniers jours) ===");
+      lines.push(["Article", "Dimension", "Couleur", "Date", "Montant (FCFA)", "Profit (FCFA)"].join(","));
+      const totalDelivered = report.delivered.reduce((a: number, r: any) => a + r.profit, 0);
+      for (const r of report.delivered) {
+        lines.push([getArticleLabel(r.article), r.dimension, r.color,
+          new Date(r.date).toLocaleString("fr-FR"), r.amount, r.profit]
+          .map((x) => `"${String(x).replace(/"/g, '""')}"`).join(","));
+      }
+      lines.push(`"","","","TOTAL livrées","",${totalDelivered}`);
+      lines.push("");
+      lines.push("=== VENTES RETIRÉES (7 derniers jours) ===");
+      lines.push(["Article", "Dimension", "Couleur", "Date", "Montant (FCFA)", "Profit (FCFA)"].join(","));
+      const totalPickup = report.pickedUp.reduce((a: number, r: any) => a + r.profit, 0);
+      for (const r of report.pickedUp) {
+        lines.push([getArticleLabel(r.article), r.dimension, r.color,
+          new Date(r.date).toLocaleString("fr-FR"), r.amount, r.profit]
+          .map((x) => `"${String(x).replace(/"/g, '""')}"`).join(","));
+      }
+      lines.push(`"","","","TOTAL retirées","",${totalPickup}`);
+      lines.push("");
+      lines.push("=== GAINS ÉQUIPE (semaine) ===");
+      lines.push(["Assistant", "Ventes", "Gains (FCFA)"].join(","));
+      for (const t of report.teamGains) {
+        lines.push([t.full_name, t.week_sales, t.week_gains]
+          .map((x) => `"${String(x).replace(/"/g, '""')}"`).join(","));
+      }
+      lines.push(`"","TOTAL équipe",${report.teamWeekTotal}`);
       const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -88,10 +108,11 @@ function DashboardPage() {
 
   async function downloadPdf() {
     try {
-      const rows = await exportFn();
-      if (!rows.length) { toast.info("Aucune vente livrée sur les 6 derniers jours."); return; }
-      const total = rows.reduce((a: number, r: any) => a + r.profit, 0);
-      generateReportPdf(rows, total);
+      const report = await exportFn();
+      if (!report.delivered.length && !report.pickedUp.length && !report.teamGains.length) {
+        toast.info("Aucune donnée sur les 7 derniers jours."); return;
+      }
+      generateWeeklyReportPdf(report);
     } catch (e: any) { toast.error(e.message); }
   }
 

@@ -1,11 +1,13 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { useState } from "react";
 import { getMe } from "@/lib/auth.functions";
-import { getTeamStats } from "@/lib/team.functions";
+import { getTeamStats, getAssistantWeeklyHistory } from "@/lib/team.functions";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fmtMoney } from "@/lib/config";
-import { Trophy, Medal, Award } from "lucide-react";
+import { Trophy, Medal, Award, History } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/team")({
@@ -35,6 +37,7 @@ function TeamPage() {
   const fn = useServerFn(getTeamStats);
   const { data } = useQuery({ queryKey: ["team-stats"], queryFn: () => fn(), staleTime: 30_000 });
   const members = data?.members ?? [];
+  const [openMember, setOpenMember] = useState<{ id: string; name: string } | null>(null);
 
   return (
     <div className="space-y-5">
@@ -55,7 +58,9 @@ function TeamPage() {
         {members.map((m: any, i: number) => {
           const Icon = i < 3 ? RANK_ICONS[i] : null;
           return (
-            <Card key={m.id} className={cn("p-4 rounded-2xl border", i < 3 ? RANK_STYLES[i] : "")}>
+            <Card key={m.id} className={cn("p-4 rounded-2xl border cursor-pointer hover:shadow-md transition-shadow",
+              i < 3 ? RANK_STYLES[i] : "")}
+              onClick={() => setOpenMember({ id: m.id, name: m.full_name })}>
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="text-2xl">{i < 3 ? RANK_BADGE[i] : `#${i + 1}`}</div>
@@ -82,10 +87,70 @@ function TeamPage() {
                   <div className="font-semibold">{m.total_sales}</div>
                 </div>
               </div>
+              <div className="mt-2 text-[11px] text-primary inline-flex items-center gap-1">
+                <History className="w-3 h-3" /> Voir l'historique hebdomadaire
+              </div>
             </Card>
           );
         })}
       </div>
+
+      {openMember && (
+        <MemberHistoryDialog
+          memberId={openMember.id}
+          memberName={openMember.name}
+          onClose={() => setOpenMember(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function MemberHistoryDialog({ memberId, memberName, onClose }: {
+  memberId: string; memberName: string; onClose: () => void;
+}) {
+  const fn = useServerFn(getAssistantWeeklyHistory);
+  const { data, isLoading } = useQuery({
+    queryKey: ["assistant-history", memberId],
+    queryFn: () => fn({ data: { assistantId: memberId, weeks: 12 } }),
+  });
+  const weeks = data?.weeks ?? [];
+  const total = weeks.reduce((a: number, w: any) => a + Number(w.gains), 0);
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <History className="w-5 h-5" /> Historique — {memberName}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <Card className="p-3 rounded-xl bg-primary/5">
+            <div className="text-[11px] uppercase tracking-wider text-muted-foreground">Gains totaux ({weeks.length} semaine{weeks.length > 1 ? "s" : ""})</div>
+            <div className="text-xl font-bold text-profit">{fmtMoney(total)}</div>
+          </Card>
+          {isLoading && <p className="text-sm text-muted-foreground text-center py-6">Chargement…</p>}
+          {!isLoading && weeks.length === 0 && (
+            <p className="text-sm text-muted-foreground text-center py-6">Aucun historique disponible.</p>
+          )}
+          {weeks.map((w: any, i: number) => (
+            <Card key={w.start} className={cn("p-3 rounded-xl border", i === 0 ? "border-primary/40 bg-primary/5" : "")}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="text-xs">
+                  <div className="font-semibold">📅 Du {new Date(w.start).toLocaleDateString("fr-FR")}</div>
+                  <div className="text-muted-foreground">Au {new Date(w.end).toLocaleDateString("fr-FR")}</div>
+                  <div className="text-[10px] text-muted-foreground mt-1">{w.count} vente(s) · CA {fmtMoney(w.amount)}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-base font-bold text-profit">{fmtMoney(w.gains)}</div>
+                  {i === 0 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/15 text-primary">Cette semaine</span>}
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -28,7 +28,7 @@ export const listAllConversations = createServerFn({ method: "GET" })
       .from("conversation_participants").select("conversation_id,user_id").in("conversation_id", convIds);
     const userIds = Array.from(new Set((allParts ?? []).map((p: any) => p.user_id)));
     const { data: profiles } = await supabaseAdmin
-      .from("profiles").select("id,full_name,email").in("id", userIds);
+      .from("profiles").select("id,full_name,email,status,deleted_at").in("id", userIds);
     const profMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
     const { data: roles } = await supabaseAdmin
       .from("user_roles").select("user_id,role").in("user_id", userIds);
@@ -41,16 +41,24 @@ export const listAllConversations = createServerFn({ method: "GET" })
     (lastMsgs ?? []).forEach((m: any) => { if (!lastByConv.has(m.conversation_id)) lastByConv.set(m.conversation_id, m); });
     return (convs ?? []).map((c: any) => {
       const members = (allParts ?? []).filter((p: any) => p.conversation_id === c.id).map((p: any) => {
-        const prof = profMap.get(p.user_id);
-        return { id: p.user_id, name: prof?.full_name ?? prof?.email ?? "Inconnu", role: roleMap.get(p.user_id) ?? "delivery" };
+        const prof: any = profMap.get(p.user_id);
+        const active = !!prof && !prof.deleted_at && prof.status === "approved";
+        return {
+          id: p.user_id,
+          name: prof?.full_name ?? prof?.email ?? "Inconnu",
+          role: roleMap.get(p.user_id) ?? "delivery",
+          active,
+        };
       });
       const lm = lastByConv.get(c.id);
       const title = c.type === "group"
         ? (c.title ?? `Groupe (${members.length})`)
         : members.map((m: any) => m.name).join(" ↔ ");
+      const allInactive = members.length > 0 && members.every((m: any) => !m.active);
       return {
         id: c.id, type: c.type, title,
         members, last_message_at: c.last_message_at,
+        allInactive,
         lastMessage: lm ? {
           kind: lm.kind,
           content: lm.deleted_at ? "Message supprimé" : (lm.content ?? (lm.kind === "voice" ? "Note vocale" : "")),
@@ -58,6 +66,48 @@ export const listAllConversations = createServerFn({ method: "GET" })
         } : null,
       };
     });
+  });
+
+// Admin-only: hard-delete a conversation when all its participants are
+// inactive (profile missing / not approved / soft-deleted). Cascades through
+// message_status → messages → conversation_participants → conversations.
+export const deleteOrphanConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => z.object({ conversationId: z.string().uuid() }).parse(i))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    if (!(await isAdminUser(supabase, userId))) throw new Error("Admin only");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // Verify orphan status server-side (never trust client claim)
+    const { data: parts } = await supabaseAdmin
+      .from("conversation_participants").select("user_id").eq("conversation_id", data.conversationId);
+    const memberIds = (parts ?? []).map((p: any) => p.user_id);
+    if (memberIds.length === 0) {
+      // Empty conversation — safe to delete
+    } else {
+      const { data: profiles } = await supabaseAdmin
+        .from("profiles").select("id,status,deleted_at").in("id", memberIds);
+      const profMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
+      const allInactive = memberIds.every((id: string) => {
+        const p: any = profMap.get(id);
+        return !p || !!p.deleted_at || p.status !== "approved";
+      });
+      if (!allInactive) throw new Error("Au moins un participant est encore actif.");
+    }
+
+    // Fetch all message ids for cascade
+    const { data: msgs } = await supabaseAdmin
+      .from("messages").select("id").eq("conversation_id", data.conversationId);
+    const msgIds = (msgs ?? []).map((m: any) => m.id);
+    if (msgIds.length) {
+      await supabaseAdmin.from("message_status").delete().in("message_id", msgIds);
+    }
+    await supabaseAdmin.from("messages").delete().eq("conversation_id", data.conversationId);
+    await supabaseAdmin.from("conversation_participants").delete().eq("conversation_id", data.conversationId);
+    const { error } = await supabaseAdmin.from("conversations").delete().eq("id", data.conversationId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
   });
 
 // Admin-only: read any conversation's messages without joining as participant.

@@ -7,12 +7,14 @@ import {
 } from "@/lib/sales.functions";
 import { getMe } from "@/lib/auth.functions";
 import {
-  STATUS_META, fmtMoney, getArticleLabel, waLink, ISSUE_REASON_LABELS, type SaleStatus,
+  STATUS_META, fmtMoney, getArticleLabel, waLink, ISSUE_REASON_LABELS, ARTICLES, type SaleStatus,
 } from "@/lib/config";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Check, MessageCircle, HandHeart, Undo2, AlertTriangle } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Check, MessageCircle, HandHeart, Undo2, AlertTriangle, Filter, X } from "lucide-react";
 import { IssueReportDialog } from "@/components/IssueReportDialog";
 import { toast } from "sonner";
 
@@ -35,14 +37,19 @@ function DeliveriesPage() {
   const [issueFor, setIssueFor] = useState<string | null>(null);
   const reportFn = useServerFn(reportDeliveryIssue);
 
+  // Filters
+  const [showFilters, setShowFilters] = useState(false);
+  const [fDate, setFDate] = useState("");
+  const [fNumber, setFNumber] = useState("");
+  const [fArticle, setFArticle] = useState<string>("");
+  const filtersActive = !!(fDate || fNumber || fArticle);
+  function resetFilters() { setFDate(""); setFNumber(""); setFArticle(""); }
+
   const isDelivery = !!me?.isDelivery;
   const myId = me?.userId;
 
-  // "En cours" = active delivery flow ; "Livré" = finalized
   const inProgressStatuses = ["en_cours", "discussion_delivery", "in_delivery", "issue_reported"];
 
-  // Compute proximity score: deliveries with delivery_time today come first
-  // (urgent / late first), then deliveries without time, then by creation date.
   function proximityKey(s: any): number {
     const t: string | null = s.delivery_time;
     if (!t) return Number.MAX_SAFE_INTEGER - 1;
@@ -54,24 +61,32 @@ function DeliveriesPage() {
       target.setFullYear(y, mo - 1, d);
     }
     target.setHours(hh || 0, mm || 0, 0, 0);
-    // Distance in minutes; late deliveries (negative diff) become very small (urgent)
     const diffMin = (target.getTime() - Date.now()) / 60000;
-    return diffMin < 0 ? diffMin - 1_000_000 : diffMin; // late first
+    return diffMin < 0 ? diffMin - 1_000_000 : diffMin;
+  }
+
+  function matchesFilters(s: any): boolean {
+    if (fArticle && s.article !== fArticle) return false;
+    if (fNumber && !String(s.client_phone ?? "").toLowerCase().includes(fNumber.toLowerCase().trim())) return false;
+    if (fDate) {
+      const refDate = (s.scheduled_delivery_date ?? (s.delivered_at ?? s.created_at)?.slice?.(0, 10) ?? "");
+      if (!String(refDate).startsWith(fDate)) return false;
+    }
+    return true;
   }
 
   const filtered = useMemo(() => {
     const base = items.filter((s: any) => {
-      if (tab === "en_cours") return inProgressStatuses.includes(s.status);
+      if (tab === "en_cours" && !inProgressStatuses.includes(s.status)) return false;
       if (tab === "livre") {
         if (s.status !== "livre") return false;
-        if (isDelivery) return s.assigned_to === myId;
-        return true;
+        if (isDelivery && s.assigned_to !== myId) return false;
       }
-      return false;
+      return matchesFilters(s);
     });
     if (tab !== "en_cours") return base;
     return [...base].sort((a, b) => proximityKey(a) - proximityKey(b));
-  }, [items, tab, isDelivery, myId]);
+  }, [items, tab, isDelivery, myId, fDate, fNumber, fArticle]);
 
   const m = useMutation({
     mutationFn: (id: string) => confirm({ data: { id } }),
@@ -105,10 +120,42 @@ function DeliveriesPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-2xl font-bold">Livraisons</h2>
-        <p className="text-sm text-muted-foreground">{items.length} au total</p>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="text-2xl font-bold">Livraisons</h2>
+          <p className="text-sm text-muted-foreground">{items.length} au total · {filtered.length} affichées</p>
+        </div>
+        <Button variant={filtersActive ? "default" : "outline"} size="sm"
+          onClick={() => setShowFilters((v) => !v)} className="rounded-xl">
+          <Filter className="w-4 h-4 mr-1" />
+          {filtersActive ? "Filtres actifs" : "Filtres"}
+        </Button>
       </div>
+
+      {showFilters && (
+        <Card className="p-3 rounded-2xl space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <Input type="date" value={fDate} onChange={(e) => setFDate(e.target.value)}
+              placeholder="Date" className="h-9" />
+            <Input value={fNumber} onChange={(e) => setFNumber(e.target.value)}
+              placeholder="📞 Numéro client" className="h-9" inputMode="tel" />
+            <Select value={fArticle || "__all__"} onValueChange={(v) => setFArticle(v === "__all__" ? "" : v)}>
+              <SelectTrigger className="h-9"><SelectValue placeholder="📦 Article" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">Tous les articles</SelectItem>
+                {Object.entries(ARTICLES).filter(([k]) => k !== "autre").map(([k, v]) => (
+                  <SelectItem key={k} value={k}>{v.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {filtersActive && (
+            <Button variant="ghost" size="sm" onClick={resetFilters} className="text-xs">
+              <X className="w-3 h-3 mr-1" /> Réinitialiser
+            </Button>
+          )}
+        </Card>
+      )}
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
         <TabsList className="grid grid-cols-2 w-full rounded-xl">
@@ -238,4 +285,3 @@ function DeliveriesPage() {
     </div>
   );
 }
-

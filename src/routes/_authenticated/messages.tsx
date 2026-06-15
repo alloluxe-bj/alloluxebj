@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
   listConversations, openDirectConversation, openGroupConversation, listContacts,
@@ -350,6 +350,28 @@ function ChatPanel({
     refetchInterval: 8000,
   });
 
+  // Build a map of voiceMsgId -> nextConsecutiveSameSenderVoiceId, used by
+  // VoicePlayer to auto-play the next note after the user starts the first.
+  const voiceNextMap = useMemo(() => {
+    const map = new Map<string, string | null>();
+    const arr = msgs as any[];
+    for (let i = 0; i < arr.length; i++) {
+      const m = arr[i];
+      if (m.kind !== "voice" || m.deleted_at) continue;
+      let next: string | null = null;
+      for (let j = i + 1; j < arr.length; j++) {
+        const n = arr[j];
+        if (n.deleted_at) continue;
+        if (n.kind !== "voice") break;        // any other-kind msg breaks chain
+        if (n.sender_id !== m.sender_id) break; // different sender breaks chain
+        next = n.id; break;
+      }
+      map.set(m.id, next);
+    }
+    return map;
+  }, [msgs]);
+
+
   // Mark this conversation read whenever it opens or messages change.
   useEffect(() => {
     if (conv?.id) markFn({ data: { conversationId: conv.id } }).then(() => qc.invalidateQueries({ queryKey: ["conversations"] }));
@@ -674,7 +696,8 @@ function ChatPanel({
                 {m.deleted_at ? (
                   <em className="opacity-70">Message supprimé</em>
                 ) : m.kind === "voice" ? (
-                  <VoicePlayer src={m.voice_signed_url ?? null} mine={mine} />
+                  <VoicePlayer src={m.voice_signed_url ?? null} mine={mine}
+                    id={m.id} nextId={voiceNextMap.get(m.id) ?? null} />
                 ) : m.kind === "image" ? (
                   <ImageBubble src={m.media_signed_url ?? null} thumb={m.media_thumb_signed_url ?? null} />
                 ) : (
