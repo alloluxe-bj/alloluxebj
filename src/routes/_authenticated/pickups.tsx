@@ -215,15 +215,28 @@ function PickupsPage() {
 function SupplierAddedPickups() {
   const [date, setDate] = useState("");
   const listFn = useServerFn(listSupplierPickups);
+  const totalFn = useServerFn(getSupplierWeeklyTotal);
   const { data: items = [], isFetching } = useQuery({
     queryKey: ["supplier-pickups", date],
     queryFn: () => listFn({ data: { date: date || undefined } }),
     staleTime: 15_000,
   });
+  // Total global semaine — inclut tout (sans détail).
+  const { data: weekly } = useQuery({
+    queryKey: ["supplier-weekly-total"],
+    queryFn: () => totalFn(),
+    staleTime: 60_000,
+  });
   const total = useMemo(() => (items as any[]).reduce((s, x) => s + Number(x.amount || 0), 0), [items]);
 
   return (
     <div className="space-y-3">
+      <Card className="p-3 rounded-2xl bg-primary/5 border-primary/30 flex items-center justify-between">
+        <div>
+          <div className="text-xs text-muted-foreground">Total global (7 derniers jours)</div>
+          <div className="text-xl font-bold">{fmtMoney(Number(weekly?.total ?? 0))}</div>
+        </div>
+      </Card>
       <Card className="p-3 rounded-2xl">
         <div className="flex items-center gap-2">
           <Label className="text-xs">Filtrer par date :</Label>
