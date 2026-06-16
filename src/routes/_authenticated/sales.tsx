@@ -461,6 +461,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
   const [third, setThird] = useState<ItemDraft | null>(null);
   const [phone, setPhone] = useState("+229");
   const [date, setDate] = useState("");
+  const [saleDate, setSaleDate] = useState(""); // Date métier (antidatage), vide = aujourd'hui
   const [time, setTime] = useState(""); // HH:mm — optional delivery time
   const [walkIn, setWalkIn] = useState(false);
   const [assignedTo, setAssignedTo] = useState("");
