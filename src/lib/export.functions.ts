@@ -14,7 +14,7 @@ export const exportLivredLast7Days = createServerFn({ method: "GET" })
     const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
     if (!(roles ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
     const since = sinceDate7d();
-    const { data, error } = await supabase
+    const { data, error } = await (supabase as any)
       .from("sales")
       .select("article,dimension,color,amount,supplier_price,assistant_gain,sale_date")
       .eq("status", "livre")
