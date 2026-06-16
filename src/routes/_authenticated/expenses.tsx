@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useState } from "react";
-import { listExpenses, createExpense, updateExpense, softDeleteExpense } from "@/lib/expenses.functions";
+import { useEffect, useMemo, useState } from "react";
+import { listExpenses, listVaultExpenses, createExpense, updateExpense, softDeleteExpense } from "@/lib/expenses.functions";
 import {
   listForecasts, createForecast, updateForecast, confirmForecast, deleteForecast,
 } from "@/lib/forecasts.functions";
@@ -11,31 +11,124 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { fmtMoney } from "@/lib/config";
-import { Plus, Trash2, Pencil, CheckCircle2 } from "lucide-react";
+import { Plus, Trash2, Pencil, CheckCircle2, Lock, Unlock } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
   component: ExpensesPage,
 });
 
+const VAULT_PIN = "87126534";
+
 function ExpensesPage() {
   return (
     <div className="space-y-4">
       <div>
         <h2 className="text-2xl font-bold">Dépenses</h2>
-        <p className="text-sm text-muted-foreground">Dépenses réelles et prévisions</p>
+        <p className="text-sm text-muted-foreground">Dépenses réelles, prévisions et coffre-fort</p>
       </div>
       <Tabs defaultValue="real">
-        <TabsList className="grid w-full grid-cols-2">
+        <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="real">Dépenses</TabsTrigger>
           <TabsTrigger value="forecast">Prévisions</TabsTrigger>
+          <TabsTrigger value="vault"><Lock className="w-3.5 h-3.5 mr-1" /> Coffre</TabsTrigger>
         </TabsList>
         <TabsContent value="real" className="mt-4"><RealExpenses /></TabsContent>
         <TabsContent value="forecast" className="mt-4"><Forecasts type="expense" /></TabsContent>
+        <TabsContent value="vault" className="mt-4"><Vault /></TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+// Coffre-fort : PIN obligatoire à chaque accès, aucune session persistante.
+function Vault() {
+  const [pin, setPin] = useState("");
+  const [unlocked, setUnlocked] = useState<string | null>(null);
+  const listFn = useServerFn(listVaultExpenses);
+  const deleteFn = useServerFn(softDeleteExpense);
+  const qc = useQueryClient();
+  const { data: items = [], refetch } = useQuery({
+    queryKey: ["vault-expenses", unlocked],
+    queryFn: () => listFn({ data: { pin: unlocked } } as any),
+    enabled: !!unlocked,
+    staleTime: 0,
+  });
+
+  useEffect(() => {
+    if (!unlocked) return;
+    const lock = () => { setUnlocked(null); setPin(""); };
+    const onVis = () => { if (document.hidden) lock(); };
+    window.addEventListener("beforeunload", lock);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("beforeunload", lock);
+      document.removeEventListener("visibilitychange", onVis);
+      lock();
+    };
+  }, [unlocked]);
+
+  const del = useMutation({
+    mutationFn: (id: string) => deleteFn({ data: { id } }),
+    onSuccess: () => { refetch(); qc.invalidateQueries({ queryKey: ["expenses"] }); toast.success("Supprimée"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  if (!unlocked) {
+    return (
+      <Card className="p-6 rounded-2xl space-y-3 max-w-sm mx-auto text-center">
+        <Lock className="w-10 h-10 mx-auto text-muted-foreground" />
+        <div className="font-semibold">Coffre-fort verrouillé</div>
+        <p className="text-xs text-muted-foreground">Code PIN à 8 chiffres requis à chaque accès.</p>
+        <Input type="password" inputMode="numeric" maxLength={8} autoFocus
+          value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+          placeholder="••••••••" className="text-center text-lg tracking-widest" />
+        <Button className="w-full" disabled={pin.length !== 8}
+          onClick={() => { if (pin === VAULT_PIN) setUnlocked(pin); else { toast.error("Code incorrect"); setPin(""); } }}>
+          <Unlock className="w-4 h-4 mr-1" /> Déverrouiller
+        </Button>
+      </Card>
+    );
+  }
+
+  const total = (items as any[]).reduce((a, e) => a + Number(e.amount), 0);
+  return (
+    <div className="space-y-4">
+      <Card className="p-3 rounded-2xl flex items-center justify-between bg-amber-500/5 border-amber-500/30">
+        <div className="text-xs">
+          <span className="inline-flex items-center gap-1 font-semibold text-amber-700"><Unlock className="w-3.5 h-3.5" /> Coffre déverrouillé</span>
+          <div className="text-muted-foreground">Reverrouillage auto à la sortie.</div>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => { setUnlocked(null); setPin(""); }}>
+          <Lock className="w-3.5 h-3.5 mr-1" /> Verrouiller
+        </Button>
+      </Card>
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-muted-foreground">Total: <span className="text-loss font-medium">{fmtMoney(total)}</span></p>
+        <ExpenseDialog vaultPin={unlocked} />
+      </div>
+      <div className="space-y-3">
+        {(items as any[]).map((e: any) => (
+          <Card key={e.id} className="p-4 rounded-2xl shadow-sm flex justify-between items-start gap-3 border-amber-500/20">
+            <div className="flex-1 min-w-0">
+              <div className="font-semibold flex items-center gap-1"><Lock className="w-3 h-3 text-amber-600" /> {e.title}</div>
+              <div className="text-xs text-muted-foreground">{e.date}</div>
+              {e.note && <div className="text-sm text-muted-foreground mt-1">{e.note}</div>}
+            </div>
+            <div className="flex flex-col items-end gap-2">
+              <div className="text-loss font-bold">{fmtMoney(Number(e.amount))}</div>
+              <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 h-7 px-2"
+                onClick={() => { if (confirm("Supprimer cette dépense sensible ?")) del.mutate(e.id); }}
+                disabled={del.isPending}><Trash2 className="w-4 h-4" /></Button>
+            </div>
+          </Card>
+        ))}
+        {(items as any[]).length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune dépense sensible.</p>}
+      </div>
     </div>
   );
 }
