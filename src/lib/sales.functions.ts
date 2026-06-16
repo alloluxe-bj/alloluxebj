@@ -74,6 +74,8 @@ const saleInput = itemSchema.extend({
   is_pickup: z.boolean().optional().default(false),
   second_item: itemSchema.optional().nullable(),
   third_item: itemSchema.optional().nullable(),
+  // Date métier (antidatage). Si absente, par défaut = aujourd'hui (côté DB).
+  sale_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
 });
 
 const supplierPickupInput = z.object({
