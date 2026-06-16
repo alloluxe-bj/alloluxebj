@@ -23,7 +23,7 @@ export const getDashboard = createServerFn({ method: "GET" })
 
     const [{ data: sales }, { data: expenses }, oi] = await Promise.all([
       // Source unique de vérité : sale_date (date métier, gère l'antidatage)
-      supabase.from("sales").select("status,amount,supplier_price,assistant_gain,sale_date")
+      (supabase as any).from("sales").select("status,amount,supplier_price,assistant_gain,sale_date")
         .gte("sale_date", sinceDate).is("deleted_at", null),
       supabase.from("expenses").select("amount,date")
         .gte("date", sinceDate).is("deleted_at", null),
