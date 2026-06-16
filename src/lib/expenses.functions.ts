@@ -95,21 +95,28 @@ export const createExpense = createServerFn({ method: "POST" })
       amount: z.number().nonnegative(),
       date: z.string().optional(),
       note: z.string().max(500).optional(),
+      is_sensitive: z.boolean().optional(),
+      pin: z.string().optional(),
     }).parse(input),
   )
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
+    const sensitive = !!data.is_sensitive;
+    if (sensitive && String(data.pin ?? "") !== VAULT_PIN) {
+      throw new Error("Code coffre-fort requis");
+    }
     const { data: row, error } = await supabase.from("expenses").insert({
       title: data.title,
       amount: data.amount,
       date: data.date || new Date().toISOString().slice(0, 10),
       note: data.note || null,
+      is_sensitive: sensitive,
       created_by: userId,
     }).select("id").single();
     if (error) throw new Error(error.message);
     await supabase.from("history").insert({
       entity_type: "expense", entity_id: row!.id, action: "created",
-      details: { title: data.title, amount: data.amount }, user_id: userId,
+      details: { title: data.title, amount: data.amount, sensitive }, user_id: userId,
     });
     return { id: row!.id };
   });
@@ -123,6 +130,8 @@ export const updateExpense = createServerFn({ method: "POST" })
       amount: z.number().nonnegative(),
       date: z.string().optional(),
       note: z.string().max(500).optional().nullable(),
+      is_sensitive: z.boolean().optional(),
+      pin: z.string().optional(),
     }).parse(input),
   )
   .handler(async ({ context, data }) => {
@@ -131,6 +140,12 @@ export const updateExpense = createServerFn({ method: "POST" })
     if (!(roles ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
     const patch: any = { title: data.title, amount: data.amount, note: data.note ?? null };
     if (data.date) patch.date = data.date;
+    if (data.is_sensitive !== undefined) {
+      if (data.is_sensitive && String(data.pin ?? "") !== VAULT_PIN) {
+        throw new Error("Code coffre-fort requis");
+      }
+      patch.is_sensitive = data.is_sensitive;
+    }
     const { error } = await supabase.from("expenses").update(patch).eq("id", data.id);
     if (error) throw new Error(error.message);
     await supabase.from("history").insert({
@@ -138,3 +153,4 @@ export const updateExpense = createServerFn({ method: "POST" })
     });
     return { ok: true };
   });
+
