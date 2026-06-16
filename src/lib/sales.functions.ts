@@ -228,7 +228,10 @@ export const createSale = createServerFn({ method: "POST" })
       delivered_at: walk_in ? new Date().toISOString() : null,
       delivered_by: walk_in ? userId : null,
       created_by_role, created_by_name,
+      // Date métier — antidatage si fournie, sinon aujourd'hui
+      sale_date: data.sale_date || today,
     };
+
 
     const { data: row, error } = await supabase.from("sales").insert(insert).select("id").single();
     if (error) throw new Error(error.message);
