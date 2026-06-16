@@ -27,7 +27,7 @@ export const listVaultExpenses = createServerFn({ method: "POST" })
     if (pin !== VAULT_PIN) throw new Error("Code incorrect");
     const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
     if (!(roles ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
-    const { data: rows, error } = await supabase
+    const { data: rows, error } = await (supabase as any)
       .from("expenses").select("*").is("deleted_at", null).eq("is_sensitive", true)
       .order("date", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
