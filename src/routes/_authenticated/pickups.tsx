@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import {
   listPickups, confirmPickup, createSupplierPickup, listSupplierPickups,
 } from "@/lib/sales.functions";
+import { getSupplierWeeklyTotal } from "@/lib/export.functions";
 import { getMe } from "@/lib/auth.functions";
 import { ARTICLES, COLORS, fmtMoney, getArticleLabel, STATUS_META, type SaleStatus, waLink } from "@/lib/config";
 import { Card } from "@/components/ui/card";
