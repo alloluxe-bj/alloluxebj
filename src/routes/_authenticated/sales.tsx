@@ -461,6 +461,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
   const [third, setThird] = useState<ItemDraft | null>(null);
   const [phone, setPhone] = useState("+229");
   const [date, setDate] = useState("");
+  const [saleDate, setSaleDate] = useState(""); // Date métier (antidatage), vide = aujourd'hui
   const [time, setTime] = useState(""); // HH:mm — optional delivery time
   const [walkIn, setWalkIn] = useState(false);
   const [assignedTo, setAssignedTo] = useState("");
@@ -511,6 +512,7 @@ const create = useMutation({
       assigned_to: walkIn ? null : (assignedTo || null),
       is_pickup: walkIn,
       walk_in: false,
+      sale_date: saleDate || null,
     };
 
     if (second && second.article) data.second_item = toPayload(second);
@@ -525,7 +527,7 @@ const create = useMutation({
     setOpen(false);
     setMain(emptyItem()); setSecond(null); setThird(null);
     setPhone("+229");
-    setDate(""); setTime(""); setAssignedTo(""); setWalkIn(false);
+    setDate(""); setSaleDate(""); setTime(""); setAssignedTo(""); setWalkIn(false);
   },
     onError: (e: any) => toast.error(e.message),
   });
@@ -636,6 +638,11 @@ const create = useMutation({
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] text-muted-foreground">Sans assignation: visible par tous les livreurs (premier clic gagne).</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label>📅 Date de la vente (antidatage)</Label>
+                <Input type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} />
+                <p className="text-[11px] text-muted-foreground">Vide = aujourd'hui. Sert au calcul des stats et de la semaine.</p>
               </div>
               <div className="space-y-1.5">
                 <Label>Date de livraison (optionnel)</Label>

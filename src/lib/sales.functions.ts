@@ -74,6 +74,8 @@ const saleInput = itemSchema.extend({
   is_pickup: z.boolean().optional().default(false),
   second_item: itemSchema.optional().nullable(),
   third_item: itemSchema.optional().nullable(),
+  // Date métier (antidatage). Si absente, par défaut = aujourd'hui (côté DB).
+  sale_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
 });
 
 const supplierPickupInput = z.object({
@@ -226,7 +228,10 @@ export const createSale = createServerFn({ method: "POST" })
       delivered_at: walk_in ? new Date().toISOString() : null,
       delivered_by: walk_in ? userId : null,
       created_by_role, created_by_name,
+      // Date métier — antidatage si fournie, sinon aujourd'hui
+      sale_date: data.sale_date || today,
     };
+
 
     const { data: row, error } = await supabase.from("sales").insert(insert).select("id").single();
     if (error) throw new Error(error.message);
@@ -422,6 +427,7 @@ export const updateSale = createServerFn({ method: "POST" })
     if (data.client_phone !== undefined) patch.client_phone = data.client_phone;
     if (data.scheduled_delivery_date !== undefined) patch.scheduled_delivery_date = data.scheduled_delivery_date || null;
     if (data.delivery_time !== undefined) patch.delivery_time = data.delivery_time || null;
+    if (data.sale_date) patch.sale_date = data.sale_date;
     if (data.assigned_to !== undefined) {
       patch.assigned_to = data.assigned_to || null;
       patch.is_unassigned = !data.assigned_to;
@@ -869,19 +875,19 @@ export const getAssistantDashboard = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     if (!(await isAssistant(supabase, userId))) throw new Error("Assistant only");
     const days = Number(data.range);
-    const since = new Date(Date.now() - days * 86400000).toISOString();
-    const { data: sales } = await supabase
-      .from("sales").select("status,amount,assistant_gain,delivered_at,created_at")
-      .eq("assistant_id", userId).is("deleted_at", null).gte("created_at", since);
+    const sinceDate = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    const { data: sales } = await (supabase as any)
+      .from("sales").select("status,amount,assistant_gain,sale_date")
+      .eq("assistant_id", userId).is("deleted_at", null).gte("sale_date", sinceDate);
     const s = sales ?? [];
     const livre = s.filter((x: any) => x.status === "livre" || x.status === "picked_up");
     const annule = s.filter((x: any) => x.status === "annule").length;
     const gains = livre.reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
 
-    const weekSince = new Date(Date.now() - 7 * 86400000).toISOString();
-    const { data: weekSales } = await supabase
+    const weekSinceDate = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+    const { data: weekSales } = await (supabase as any)
       .from("sales").select("status,assistant_gain")
-      .eq("assistant_id", userId).is("deleted_at", null).gte("delivered_at", weekSince)
+      .eq("assistant_id", userId).is("deleted_at", null).gte("sale_date", weekSinceDate)
       .in("status", ["livre", "picked_up"]);
     const weekGains = (weekSales ?? []).reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
 

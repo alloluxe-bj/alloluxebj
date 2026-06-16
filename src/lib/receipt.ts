@@ -261,8 +261,18 @@ export function generateWeeklyReportPdf(report: {
   doc.setFontSize(10); doc.setTextColor(30); doc.setFont("helvetica", "normal");
   doc.text(`Profit livraisons : ${fmtMoney(totalDelivered)}`, 12, cursorY); cursorY += 5;
   doc.text(`Profit retraits   : ${fmtMoney(totalPickup)}`, 12, cursorY); cursorY += 5;
-  doc.text(`Gains équipe      : ${fmtMoney(report.teamWeekTotal)}`, 12, cursorY); cursorY += 5;
+  doc.text(`Gains équipe      : ${fmtMoney(report.teamWeekTotal)}`, 12, cursorY); cursorY += 7;
+
+  // TOTAL GLOBAL = livrées + retirées + gains équipe
+  const totalGlobal = totalDelivered + totalPickup + report.teamWeekTotal;
+  doc.setFillColor(40, 60, 130);
+  doc.rect(12, cursorY - 4, pageW - 24, 9, "F");
+  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(12);
+  doc.text("TOTAL GLOBAL", 15, cursorY + 2);
+  doc.text(fmtMoney(totalGlobal), pageW - 15, cursorY + 2, { align: "right" });
+  cursorY += 10;
 
   const today = new Date().toISOString().slice(0, 10);
   doc.save(`AlloLuxe_Point_${today}.pdf`);
 }
+

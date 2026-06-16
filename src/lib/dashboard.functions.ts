@@ -17,16 +17,18 @@ export const getDashboard = createServerFn({ method: "GET" })
       throw new Error("Access denied");
     }
     const days = RANGES[data.range];
-    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+      .toISOString().slice(0, 10);
 
 
     const [{ data: sales }, { data: expenses }, oi] = await Promise.all([
-      supabase.from("sales").select("status,amount,supplier_price,assistant_gain,created_at,delivered_at")
-        .gte("created_at", since).is("deleted_at", null),
+      // Source unique de vérité : sale_date (date métier, gère l'antidatage)
+      (supabase as any).from("sales").select("status,amount,supplier_price,assistant_gain,sale_date")
+        .gte("sale_date", sinceDate).is("deleted_at", null),
       supabase.from("expenses").select("amount,date")
-        .gte("date", since.slice(0, 10)).is("deleted_at", null),
+        .gte("date", sinceDate).is("deleted_at", null),
       (supabase as any).from("other_income").select("amount,date")
-        .gte("date", since.slice(0, 10)).is("deleted_at", null),
+        .gte("date", sinceDate).is("deleted_at", null),
     ]);
 
     const s = sales ?? [];
