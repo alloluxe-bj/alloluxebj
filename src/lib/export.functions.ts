@@ -46,30 +46,30 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const since = sinceDate7d();
 
-    const { data: livred } = await supabaseAdmin
+    const { data: livred } = await (supabaseAdmin as any)
       .from("sales")
       .select("article,dimension,color,amount,supplier_price,assistant_gain,sale_date,client_phone")
       .eq("status", "livre").is("deleted_at", null).gte("sale_date", since)
       .order("sale_date", { ascending: false });
 
-    const { data: pickedUp } = await supabaseAdmin
+    const { data: pickedUp } = await (supabaseAdmin as any)
       .from("sales")
       .select("article,dimension,color,amount,supplier_price,assistant_gain,sale_date,client_phone")
       .eq("status", "picked_up").is("deleted_at", null).gte("sale_date", since)
       .order("sale_date", { ascending: false });
 
     // Team gains (assistants) — week, by sale_date
-    const { data: assistantRoles } = await supabaseAdmin
+    const { data: assistantRoles } = await (supabaseAdmin as any)
       .from("user_roles").select("user_id").eq("role", "assistant" as any);
     const ids = (assistantRoles ?? []).map((r: any) => r.user_id);
     const teamGains: { full_name: string; week_gains: number; week_sales: number }[] = [];
     let weekTotal = 0;
     if (ids.length) {
-      const { data: profiles } = await supabaseAdmin
+      const { data: profiles } = await (supabaseAdmin as any)
         .from("profiles").select("id,full_name,status,deleted_at").in("id", ids);
       const active = (profiles ?? []).filter((p: any) => p.status === "approved" && !p.deleted_at);
       for (const p of active) {
-        const { data: wk } = await supabaseAdmin
+        const { data: wk } = await (supabaseAdmin as any)
           .from("sales").select("assistant_gain,status")
           .eq("assistant_id", p.id).is("deleted_at", null)
           .gte("sale_date", since).in("status", ["livre", "picked_up"]);
@@ -111,7 +111,7 @@ export const getSupplierWeeklyTotal = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const since = sinceDate7d();
 
-    const { data: sales } = await supabaseAdmin
+    const { data: sales } = await (supabaseAdmin as any)
       .from("sales").select("amount,supplier_price,assistant_gain,status")
       .is("deleted_at", null).gte("sale_date", since)
       .in("status", ["livre", "picked_up"]);
