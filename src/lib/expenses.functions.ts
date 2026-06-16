@@ -146,7 +146,7 @@ export const updateExpense = createServerFn({ method: "POST" })
       }
       patch.is_sensitive = data.is_sensitive;
     }
-    const { error } = await supabase.from("expenses").update(patch).eq("id", data.id);
+    const { error } = await (supabase as any).from("expenses").update(patch).eq("id", data.id);
     if (error) throw new Error(error.message);
     await supabase.from("history").insert({
       entity_type: "expense", entity_id: data.id, action: "edited", details: patch, user_id: userId,
