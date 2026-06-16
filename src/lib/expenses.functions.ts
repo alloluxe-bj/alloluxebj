@@ -112,7 +112,7 @@ export const createExpense = createServerFn({ method: "POST" })
       note: data.note || null,
       is_sensitive: sensitive,
       created_by: userId,
-    }).select("id").single();
+    } as any).select("id").single();
     if (error) throw new Error(error.message);
     await supabase.from("history").insert({
       entity_type: "expense", entity_id: row!.id, action: "created",
