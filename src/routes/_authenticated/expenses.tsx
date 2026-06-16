@@ -196,20 +196,25 @@ function RealExpenses() {
   );
 }
 
-function ExpenseDialog({ initial, onClose }: { initial?: any; onClose?: () => void } = {}) {
+function ExpenseDialog({ initial, onClose, vaultPin }: { initial?: any; onClose?: () => void; vaultPin?: string } = {}) {
   const isEdit = !!initial;
   const [open, setOpen] = useState(isEdit);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [amount, setAmount] = useState(initial ? String(initial.amount) : "");
   const [date, setDate] = useState(initial?.date ?? new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState(initial?.note ?? "");
+  const [sensitive, setSensitive] = useState<boolean>(!!vaultPin || !!initial?.is_sensitive);
   const qc = useQueryClient();
   const create = useServerFn(createExpense);
   const update = useServerFn(updateExpense);
   const m = useMutation<any>({
-    mutationFn: () => isEdit
-      ? update({ data: { id: initial.id, title, amount: Number(amount), date, note } })
-      : create({ data: { title, amount: Number(amount), date, note } }),
+    mutationFn: () => {
+      const payload: any = { title, amount: Number(amount), date, note, is_sensitive: sensitive };
+      if (sensitive) payload.pin = vaultPin || VAULT_PIN;
+      return isEdit
+        ? update({ data: { id: initial.id, ...payload } })
+        : create({ data: payload });
+    },
     onSuccess: () => {
       qc.invalidateQueries();
       toast.success(isEdit ? "Dépense modifiée" : "Dépense ajoutée");
@@ -235,6 +240,12 @@ function ExpenseDialog({ initial, onClose }: { initial?: any; onClose?: () => vo
             <Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <div className="space-y-1.5"><Label>Note (optionnel)</Label>
             <Textarea value={note} onChange={(e) => setNote(e.target.value)} /></div>
+          {!!vaultPin && (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={sensitive} onCheckedChange={(v) => setSensitive(!!v)} />
+              <span className="inline-flex items-center gap-1"><Lock className="w-3 h-3 text-amber-600" /> Dépense sensible (coffre-fort)</span>
+            </label>
+          )}
           <Button type="submit" className="w-full" disabled={m.isPending}>
             {m.isPending ? "..." : isEdit ? "Enregistrer" : "Ajouter"}
           </Button>
