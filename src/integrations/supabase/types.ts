@@ -231,6 +231,7 @@ export type Database = {
           date: string
           deleted_at: string | null
           id: string
+          is_sensitive: boolean
           note: string | null
           title: string
         }
@@ -241,6 +242,7 @@ export type Database = {
           date?: string
           deleted_at?: string | null
           id?: string
+          is_sensitive?: boolean
           note?: string | null
           title: string
         }
@@ -251,6 +253,7 @@ export type Database = {
           date?: string
           deleted_at?: string | null
           id?: string
+          is_sensitive?: boolean
           note?: string | null
           title?: string
         }
@@ -567,6 +570,7 @@ export type Database = {
           issue_reported_at: string | null
           issue_reported_by: string | null
           items: Json | null
+          sale_date: string
           scheduled_delivery_date: string | null
           second_item: Json | null
           status: Database["public"]["Enums"]["sale_status"]
@@ -604,6 +608,7 @@ export type Database = {
           issue_reported_at?: string | null
           issue_reported_by?: string | null
           items?: Json | null
+          sale_date?: string
           scheduled_delivery_date?: string | null
           second_item?: Json | null
           status?: Database["public"]["Enums"]["sale_status"]
@@ -641,6 +646,7 @@ export type Database = {
           issue_reported_at?: string | null
           issue_reported_by?: string | null
           items?: Json | null
+          sale_date?: string
           scheduled_delivery_date?: string | null
           second_item?: Json | null
           status?: Database["public"]["Enums"]["sale_status"]
