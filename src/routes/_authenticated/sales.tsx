@@ -640,6 +640,11 @@ const create = useMutation({
                 <p className="text-[11px] text-muted-foreground">Sans assignation: visible par tous les livreurs (premier clic gagne).</p>
               </div>
               <div className="space-y-1.5">
+                <Label>📅 Date de la vente (antidatage)</Label>
+                <Input type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} />
+                <p className="text-[11px] text-muted-foreground">Vide = aujourd'hui. Sert au calcul des stats et de la semaine.</p>
+              </div>
+              <div className="space-y-1.5">
                 <Label>Date de livraison (optionnel)</Label>
                 <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
               </div>
