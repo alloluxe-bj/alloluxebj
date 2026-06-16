@@ -512,6 +512,7 @@ const create = useMutation({
       assigned_to: walkIn ? null : (assignedTo || null),
       is_pickup: walkIn,
       walk_in: false,
+      sale_date: saleDate || null,
     };
 
     if (second && second.article) data.second_item = toPayload(second);
@@ -526,7 +527,7 @@ const create = useMutation({
     setOpen(false);
     setMain(emptyItem()); setSecond(null); setThird(null);
     setPhone("+229");
-    setDate(""); setTime(""); setAssignedTo(""); setWalkIn(false);
+    setDate(""); setSaleDate(""); setTime(""); setAssignedTo(""); setWalkIn(false);
   },
     onError: (e: any) => toast.error(e.message),
   });
