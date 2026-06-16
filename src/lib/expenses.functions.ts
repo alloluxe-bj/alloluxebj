@@ -6,12 +6,34 @@ export const listExpenses = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase } = context;
+    // Liste publique — exclut les dépenses sensibles (coffre-fort)
     const { data, error } = await supabase
       .from("expenses").select("*").is("deleted_at", null)
+      .or("is_sensitive.is.null,is_sensitive.eq.false")
       .order("date", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
     return data ?? [];
   });
+
+// Coffre-fort : nécessite le code PIN côté client + rôle admin côté serveur.
+// Aucune session persistante — le PIN est demandé à chaque accès UI.
+const VAULT_PIN = "87126534";
+export const listVaultExpenses = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) => (i as any))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const pin = String((data as any)?.pin ?? "");
+    if (pin !== VAULT_PIN) throw new Error("Code incorrect");
+    const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
+    if (!(roles ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
+    const { data: rows, error } = await supabase
+      .from("expenses").select("*").is("deleted_at", null).eq("is_sensitive", true)
+      .order("date", { ascending: false }).limit(500);
+    if (error) throw new Error(error.message);
+    return rows ?? [];
+  });
+
 
 export const softDeleteExpense = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
