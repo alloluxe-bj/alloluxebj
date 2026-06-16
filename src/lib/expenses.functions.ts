@@ -7,7 +7,7 @@ export const listExpenses = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { supabase } = context;
     // Liste publique — exclut les dépenses sensibles (coffre-fort)
-    const { data, error } = await supabase
+    const { data, error } = await (supabase as any)
       .from("expenses").select("*").is("deleted_at", null)
       .or("is_sensitive.is.null,is_sensitive.eq.false")
       .order("date", { ascending: false }).limit(500);
