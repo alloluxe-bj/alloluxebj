@@ -5,8 +5,9 @@ import { useState } from "react";
 import { getDashboard } from "@/lib/dashboard.functions";
 import { getMe } from "@/lib/auth.functions";
 import { getAdminWeeklyChart } from "@/lib/team.functions";
-import { exportWeeklyReport } from "@/lib/export.functions";
-import { generateWeeklyReportPdf } from "@/lib/receipt";
+import { exportWeeklyReport, exportPeriodReport } from "@/lib/export.functions";
+import { generateWeeklyReportPdf, generatePeriodReportPdf } from "@/lib/receipt";
+
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fmtMoney, getArticleLabel } from "@/lib/config";
@@ -50,6 +51,27 @@ function DashboardPage() {
   const [range, setRange] = useState<"7" | "30" | "90" | "180" | "365">("30");
   const fn = useServerFn(getDashboard);
   const exportFn = useServerFn(exportWeeklyReport);
+  const exportPeriodFn = useServerFn(exportPeriodReport);
+  const today = new Date().toISOString().slice(0, 10);
+  const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const [periodStart, setPeriodStart] = useState<string>(monthAgo);
+  const [periodEnd, setPeriodEnd] = useState<string>(today);
+  const [periodBusy, setPeriodBusy] = useState(false);
+
+  async function downloadPeriodPdf() {
+    if (!periodStart || !periodEnd) { toast.error("Sélectionnez une période."); return; }
+    if (periodStart > periodEnd) { toast.error("Date de début après la date de fin."); return; }
+    setPeriodBusy(true);
+    try {
+      const report = await exportPeriodFn({ data: { start: periodStart, end: periodEnd } });
+      if (!report.delivered.length && !report.pickedUp.length && !report.teamGains.length) {
+        toast.info("Aucune donnée sur la période sélectionnée."); return;
+      }
+      generatePeriodReportPdf(report);
+    } catch (e: any) { toast.error(e.message); }
+    finally { setPeriodBusy(false); }
+  }
+
   const { data } = useQuery({
     queryKey: ["dashboard", range],
     queryFn: () => fn({ data: { range } }),
@@ -216,6 +238,27 @@ function DashboardPage() {
           </Button>
         </div>
       </Card>
+
+      <Card className="p-5 rounded-2xl">
+        <h3 className="font-semibold mb-1">📅 Export — période personnalisée</h3>
+        <p className="text-xs text-muted-foreground mb-4">Basé sur la date de vente (sale_date). Ventes livrées + retirées + gains équipe.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+          <div>
+            <label className="text-xs text-muted-foreground">Date de début</label>
+            <input type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)}
+              className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground">Date de fin</label>
+            <input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)}
+              className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm" />
+          </div>
+        </div>
+        <Button onClick={downloadPeriodPdf} disabled={periodBusy} className="rounded-xl">
+          <FileText className="w-4 h-4 mr-1" /> {periodBusy ? "Génération…" : "Générer PDF"}
+        </Button>
+      </Card>
+
     </div>
   );
 }

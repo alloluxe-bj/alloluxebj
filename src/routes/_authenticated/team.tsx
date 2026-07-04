@@ -4,11 +4,15 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { getMe } from "@/lib/auth.functions";
 import { getTeamStats, getAssistantWeeklyHistory } from "@/lib/team.functions";
+import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fmtMoney } from "@/lib/config";
-import { Trophy, Medal, Award, History } from "lucide-react";
+import { Trophy, Medal, Award, History, KeyRound } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+
 
 export const Route = createFileRoute("/_authenticated/team")({
   beforeLoad: async () => {
@@ -36,8 +40,23 @@ const RANK_BADGE = ["🥇", "🥈", "🥉"];
 function TeamPage() {
   const fn = useServerFn(getTeamStats);
   const { data } = useQuery({ queryKey: ["team-stats"], queryFn: () => fn(), staleTime: 30_000 });
+  const meFn = useServerFn(getMe);
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => meFn(), staleTime: 60_000 });
   const members = data?.members ?? [];
   const [openMember, setOpenMember] = useState<{ id: string; name: string } | null>(null);
+  const [resettingId, setResettingId] = useState<string | null>(null);
+
+  async function sendReset(email: string, id: string) {
+    if (!email) { toast.error("Email introuvable."); return; }
+    setResettingId(id);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setResettingId(null);
+    if (error) toast.error(error.message);
+    else toast.success("Lien de réinitialisation envoyé à " + email);
+  }
+
 
   return (
     <div className="space-y-5">
@@ -87,9 +106,22 @@ function TeamPage() {
                   <div className="font-semibold">{m.total_sales}</div>
                 </div>
               </div>
-              <div className="mt-2 text-[11px] text-primary inline-flex items-center gap-1">
-                <History className="w-3 h-3" /> Voir l'historique hebdomadaire
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-primary inline-flex items-center gap-1">
+                  <History className="w-3 h-3" /> Voir l'historique hebdomadaire
+                </span>
+                {me?.isAdmin && (
+                  <Button
+                    size="sm" variant="outline" className="h-7 rounded-lg text-[11px]"
+                    disabled={resettingId === m.id}
+                    onClick={(e) => { e.stopPropagation(); sendReset(m.email, m.id); }}
+                  >
+                    <KeyRound className="w-3 h-3 mr-1" />
+                    {resettingId === m.id ? "..." : "Réinitialiser mot de passe"}
+                  </Button>
+                )}
               </div>
+
             </Card>
           );
         })}

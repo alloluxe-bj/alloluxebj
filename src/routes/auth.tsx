@@ -56,6 +56,30 @@ function AuthPage() {
 function SignInForm({ loading, setLoading, onDone }: { loading: boolean; setLoading: (b: boolean) => void; onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mode, setMode] = useState<"signin" | "forgot">("signin");
+  if (mode === "forgot") {
+    return (
+      <form className="space-y-4 mt-4" onSubmit={async (e) => {
+        e.preventDefault();
+        setLoading(true);
+        await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${window.location.origin}/reset-password`,
+        });
+        setLoading(false);
+        // Neutral message — never reveal whether the email exists
+        toast.success("Si un compte existe, un email de réinitialisation vient d'être envoyé.");
+        setMode("signin");
+      }}>
+        <p className="text-xs text-muted-foreground">Entrez votre email. Vous recevrez un lien pour définir un nouveau mot de passe.</p>
+        <div className="space-y-2"><Label>Email</Label>
+          <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        <Button type="submit" className="w-full rounded-xl" disabled={loading}>{loading ? "..." : "Envoyer le lien"}</Button>
+        <button type="button" onClick={() => setMode("signin")} className="text-xs text-primary hover:underline w-full text-center">
+          ← Retour à la connexion
+        </button>
+      </form>
+    );
+  }
   return (
     <form className="space-y-4 mt-4" onSubmit={async (e) => {
       e.preventDefault();
@@ -76,9 +100,13 @@ function SignInForm({ loading, setLoading, onDone }: { loading: boolean; setLoad
       <div className="space-y-2"><Label>Mot de passe</Label>
         <Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
       <Button type="submit" className="w-full rounded-xl" disabled={loading}>{loading ? "..." : "Se connecter"}</Button>
+      <button type="button" onClick={() => setMode("forgot")} className="text-xs text-primary hover:underline w-full text-center">
+        Mot de passe oublié ?
+      </button>
     </form>
   );
 }
+
 
 function SignUpForm({ loading, setLoading }: { loading: boolean; setLoading: (b: boolean) => void }) {
   const [fullName, setFullName] = useState("");
