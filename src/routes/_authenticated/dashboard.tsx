@@ -51,6 +51,27 @@ function DashboardPage() {
   const [range, setRange] = useState<"7" | "30" | "90" | "180" | "365">("30");
   const fn = useServerFn(getDashboard);
   const exportFn = useServerFn(exportWeeklyReport);
+  const exportPeriodFn = useServerFn(exportPeriodReport);
+  const today = new Date().toISOString().slice(0, 10);
+  const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const [periodStart, setPeriodStart] = useState<string>(monthAgo);
+  const [periodEnd, setPeriodEnd] = useState<string>(today);
+  const [periodBusy, setPeriodBusy] = useState(false);
+
+  async function downloadPeriodPdf() {
+    if (!periodStart || !periodEnd) { toast.error("Sélectionnez une période."); return; }
+    if (periodStart > periodEnd) { toast.error("Date de début après la date de fin."); return; }
+    setPeriodBusy(true);
+    try {
+      const report = await exportPeriodFn({ data: { start: periodStart, end: periodEnd } });
+      if (!report.delivered.length && !report.pickedUp.length && !report.teamGains.length) {
+        toast.info("Aucune donnée sur la période sélectionnée."); return;
+      }
+      generatePeriodReportPdf(report);
+    } catch (e: any) { toast.error(e.message); }
+    finally { setPeriodBusy(false); }
+  }
+
   const { data } = useQuery({
     queryKey: ["dashboard", range],
     queryFn: () => fn({ data: { range } }),
