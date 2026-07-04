@@ -40,8 +40,23 @@ const RANK_BADGE = ["🥇", "🥈", "🥉"];
 function TeamPage() {
   const fn = useServerFn(getTeamStats);
   const { data } = useQuery({ queryKey: ["team-stats"], queryFn: () => fn(), staleTime: 30_000 });
+  const meFn = useServerFn(getMe);
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => meFn(), staleTime: 60_000 });
   const members = data?.members ?? [];
   const [openMember, setOpenMember] = useState<{ id: string; name: string } | null>(null);
+  const [resettingId, setResettingId] = useState<string | null>(null);
+
+  async function sendReset(email: string, id: string) {
+    if (!email) { toast.error("Email introuvable."); return; }
+    setResettingId(id);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setResettingId(null);
+    if (error) toast.error(error.message);
+    else toast.success("Lien de réinitialisation envoyé à " + email);
+  }
+
 
   return (
     <div className="space-y-5">
