@@ -106,9 +106,22 @@ function TeamPage() {
                   <div className="font-semibold">{m.total_sales}</div>
                 </div>
               </div>
-              <div className="mt-2 text-[11px] text-primary inline-flex items-center gap-1">
-                <History className="w-3 h-3" /> Voir l'historique hebdomadaire
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-primary inline-flex items-center gap-1">
+                  <History className="w-3 h-3" /> Voir l'historique hebdomadaire
+                </span>
+                {me?.isAdmin && (
+                  <Button
+                    size="sm" variant="outline" className="h-7 rounded-lg text-[11px]"
+                    disabled={resettingId === m.id}
+                    onClick={(e) => { e.stopPropagation(); sendReset(m.email, m.id); }}
+                  >
+                    <KeyRound className="w-3 h-3 mr-1" />
+                    {resettingId === m.id ? "..." : "Réinitialiser mot de passe"}
+                  </Button>
+                )}
               </div>
+
             </Card>
           );
         })}
