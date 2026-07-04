@@ -238,6 +238,27 @@ function DashboardPage() {
           </Button>
         </div>
       </Card>
+
+      <Card className="p-5 rounded-2xl">
+        <h3 className="font-semibold mb-1">📅 Export — période personnalisée</h3>
+        <p className="text-xs text-muted-foreground mb-4">Basé sur la date de vente (sale_date). Ventes livrées + retirées + gains équipe.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+          <div>
+            <label className="text-xs text-muted-foreground">Date de début</label>
+            <input type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)}
+              className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground">Date de fin</label>
+            <input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)}
+              className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm" />
+          </div>
+        </div>
+        <Button onClick={downloadPeriodPdf} disabled={periodBusy} className="rounded-xl">
+          <FileText className="w-4 h-4 mr-1" /> {periodBusy ? "Génération…" : "Générer PDF"}
+        </Button>
+      </Card>
+
     </div>
   );
 }
