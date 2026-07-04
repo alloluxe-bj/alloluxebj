@@ -4,11 +4,15 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { getMe } from "@/lib/auth.functions";
 import { getTeamStats, getAssistantWeeklyHistory } from "@/lib/team.functions";
+import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fmtMoney } from "@/lib/config";
-import { Trophy, Medal, Award, History } from "lucide-react";
+import { Trophy, Medal, Award, History, KeyRound } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+
 
 export const Route = createFileRoute("/_authenticated/team")({
   beforeLoad: async () => {
