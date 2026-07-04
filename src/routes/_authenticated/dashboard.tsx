@@ -5,8 +5,9 @@ import { useState } from "react";
 import { getDashboard } from "@/lib/dashboard.functions";
 import { getMe } from "@/lib/auth.functions";
 import { getAdminWeeklyChart } from "@/lib/team.functions";
-import { exportWeeklyReport } from "@/lib/export.functions";
-import { generateWeeklyReportPdf } from "@/lib/receipt";
+import { exportWeeklyReport, exportPeriodReport } from "@/lib/export.functions";
+import { generateWeeklyReportPdf, generatePeriodReportPdf } from "@/lib/receipt";
+
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fmtMoney, getArticleLabel } from "@/lib/config";
