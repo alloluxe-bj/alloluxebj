@@ -111,6 +111,16 @@ export const getSupplierWeeklyTotal = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const since = sinceDate7d();
 
+    const { data: sales } = await (supabaseAdmin as any)
+      .from("sales").select("amount,supplier_price,assistant_gain,status")
+      .is("deleted_at", null).gte("sale_date", since)
+      .in("status", ["livre", "picked_up"]);
+    const deliveredProfit = (sales ?? []).reduce((a: number, x: any) =>
+      a + (Number(x.amount) - Number(x.supplier_price) - Number(x.assistant_gain || 0)), 0);
+    const teamGains = (sales ?? []).reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
+    return { total: deliveredProfit + teamGains };
+  });
+
 // Custom period export (admin only) — by sale_date.
 // Additive: does NOT modify the 7-day system.
 export const exportPeriodReport = createServerFn({ method: "POST" })
@@ -182,14 +192,3 @@ export const exportPeriodReport = createServerFn({ method: "POST" })
     };
   });
 
-
-    const { data: sales } = await (supabaseAdmin as any)
-      .from("sales").select("amount,supplier_price,assistant_gain,status")
-      .is("deleted_at", null).gte("sale_date", since)
-      .in("status", ["livre", "picked_up"]);
-    const deliveredProfit = (sales ?? []).reduce((a: number, x: any) =>
-      a + (Number(x.amount) - Number(x.supplier_price) - Number(x.assistant_gain || 0)), 0);
-    const teamGains = (sales ?? []).reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
-    // Total global = bénéfice net + part assistants (incluse silencieusement)
-    return { total: deliveredProfit + teamGains };
-  });
