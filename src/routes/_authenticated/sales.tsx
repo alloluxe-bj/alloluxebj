@@ -638,10 +638,31 @@ const create = useMutation({
 />
           </div>
 
+          {(isAdmin || isAssistant) && assistantsList.length > 0 && (
+            <div className="space-y-1.5">
+              <Label>👤 Agent bénéficiaire (points / gains)</Label>
+              <Select value={beneficiaryId} onValueChange={setBeneficiaryId}>
+                <SelectTrigger>
+                  <SelectValue placeholder={isAssistant ? "Par défaut : moi-même" : "Aucun (admin)"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {isAdmin && <SelectItem value="__none__" disabled>— Aucun (admin) —</SelectItem>}
+                  {assistantsList.map((a: any) => (
+                    <SelectItem key={a.id} value={a.id}>{a.full_name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Les points, gains et statistiques seront attribués à cet agent.
+              </p>
+            </div>
+          )}
+
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={walkIn} onCheckedChange={(v) => setWalkIn(!!v)} />
             🏬 Retrait boutique (vente directe — pas de livraison)
           </label>
+
 
           {!walkIn && (
             <>
