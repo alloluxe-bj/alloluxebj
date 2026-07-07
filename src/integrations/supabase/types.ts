@@ -14,6 +14,51 @@ export type Database = {
   }
   public: {
     Tables: {
+      assistant_payouts: {
+        Row: {
+          assistant_id: string
+          created_at: string
+          deduction: number
+          gain_brut: number
+          gain_net: number
+          id: string
+          paid_at: string | null
+          paid_by: string | null
+          profit_total: number
+          updated_at: string
+          week_end: string
+          week_start: string
+        }
+        Insert: {
+          assistant_id: string
+          created_at?: string
+          deduction?: number
+          gain_brut?: number
+          gain_net?: number
+          id?: string
+          paid_at?: string | null
+          paid_by?: string | null
+          profit_total?: number
+          updated_at?: string
+          week_end: string
+          week_start: string
+        }
+        Update: {
+          assistant_id?: string
+          created_at?: string
+          deduction?: number
+          gain_brut?: number
+          gain_net?: number
+          id?: string
+          paid_at?: string | null
+          paid_by?: string | null
+          profit_total?: number
+          updated_at?: string
+          week_end?: string
+          week_start?: string
+        }
+        Relationships: []
+      }
       call_participants: {
         Row: {
           call_id: string
@@ -548,6 +593,7 @@ export type Database = {
           assigned_to: string | null
           assistant_gain: number
           assistant_id: string | null
+          assistant_name: string | null
           cancellation_reason: string | null
           client_phone: string
           color: string
@@ -586,6 +632,7 @@ export type Database = {
           assigned_to?: string | null
           assistant_gain?: number
           assistant_id?: string | null
+          assistant_name?: string | null
           cancellation_reason?: string | null
           client_phone: string
           color: string
@@ -624,6 +671,7 @@ export type Database = {
           assigned_to?: string | null
           assistant_gain?: number
           assistant_id?: string | null
+          assistant_name?: string | null
           cancellation_reason?: string | null
           client_phone?: string
           color?: string

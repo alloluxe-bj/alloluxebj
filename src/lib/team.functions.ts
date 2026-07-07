@@ -1,6 +1,16 @@
-// V5 — Team stats (admin only). Per-assistant performance + ranking.
+// V6 — Team stats (admin/assistant). Weekly profit + 40% gain + 8000 déduction + payout status.
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { WEEKLY_DEDUCTION } from "./config";
+
+function currentWeekBounds(): { start: string; end: string } {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  const day = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - day);
+  const end = new Date(d); end.setDate(end.getDate() + 6);
+  return { start: d.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
+}
 
 export const getTeamStats = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -13,40 +23,63 @@ export const getTeamStats = createServerFn({ method: "GET" })
     const { data: assistantRoles } = await supabaseAdmin
       .from("user_roles").select("user_id").eq("role", "assistant" as any);
     const ids = (assistantRoles ?? []).map((r: any) => r.user_id);
-    if (ids.length === 0) return { members: [], week_total: 0 };
+    if (ids.length === 0) return { members: [], week_total: 0, week_start: currentWeekBounds().start, week_end: currentWeekBounds().end };
 
     const { data: profiles } = await supabaseAdmin
       .from("profiles").select("id,full_name,email,status,deleted_at").in("id", ids);
     const active = (profiles ?? []).filter((p: any) => !p.deleted_at && p.status === "approved");
-    const weekSince = new Date(Date.now() - 7 * 86400000).toISOString();
+    const { start: weekStart, end: weekEnd } = currentWeekBounds();
+
+    // Fetch all week payouts once
+    const { data: allPayouts } = await supabaseAdmin
+      .from("assistant_payouts").select("*")
+      .eq("week_start", weekStart)
+      .in("assistant_id", active.map((p: any) => p.id));
 
     const members: any[] = [];
     let weekTotal = 0;
     for (const p of active) {
-      const { data: weekSales } = await supabaseAdmin
-        .from("sales").select("status,amount,assistant_gain")
+      const { data: weekSales } = await (supabaseAdmin as any)
+        .from("sales").select("status,amount,supplier_price,sale_date")
         .eq("assistant_id", p.id).is("deleted_at", null)
-        .gte("delivered_at", weekSince).in("status", ["livre", "picked_up"]);
-      const { data: allSales } = await supabaseAdmin
-        .from("sales").select("status,assistant_gain")
-        .eq("assistant_id", p.id).is("deleted_at", null);
+        .gte("sale_date", weekStart).lte("sale_date", weekEnd)
+        .in("status", ["livre", "picked_up"]);
       const wk = weekSales ?? [];
       const wkCount = wk.length;
-      const wkGains = wk.reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
+      const wkProfit = wk.reduce((a: number, x: any) =>
+        a + Math.max(0, Number(x.amount) - Number(x.supplier_price)), 0);
       const wkAmount = wk.reduce((a: number, x: any) => a + Number(x.amount || 0), 0);
+      const gainBrut = Math.round(wkProfit * 0.4);
+      const deduction = WEEKLY_DEDUCTION;
+      const gainNet = Math.max(0, gainBrut - deduction);
+
+      const { data: allSales } = await (supabaseAdmin as any)
+        .from("sales").select("status")
+        .eq("assistant_id", p.id).is("deleted_at", null);
       const totalLivre = (allSales ?? []).filter((x: any) => x.status === "livre" || x.status === "picked_up").length;
-      const totalGains = (allSales ?? []).reduce((a: number, x: any) =>
-        (x.status === "livre" || x.status === "picked_up") ? a + Number(x.assistant_gain || 0) : a, 0);
-      weekTotal += wkGains;
+
+      const payout = (allPayouts ?? []).find((x: any) => x.assistant_id === p.id) ?? null;
+      weekTotal += gainNet;
       members.push({
         id: p.id, full_name: p.full_name, email: p.email,
-        week_sales: wkCount, week_gains: wkGains, week_amount: wkAmount,
-        total_sales: totalLivre, total_gains: totalGains,
+        week_sales: wkCount,
+        week_amount: wkAmount,
+        week_profit: wkProfit,
+        gain_brut: gainBrut,
+        deduction,
+        gain_net: gainNet,
+        // Legacy fields kept for back-compat
+        week_gains: gainNet,
+        total_sales: totalLivre,
+        total_gains: 0,
+        paid: !!(payout && payout.paid_at),
+        payout,
       });
     }
-    members.sort((a, b) => b.week_gains - a.week_gains);
-    return { members, week_total: weekTotal };
+    members.sort((a, b) => b.gain_net - a.gain_net);
+    return { members, week_total: weekTotal, week_start: weekStart, week_end: weekEnd };
   });
+
 
 // Admin: 7-day series + top 3 assistants this week.
 export const getAdminWeeklyChart = createServerFn({ method: "GET" })

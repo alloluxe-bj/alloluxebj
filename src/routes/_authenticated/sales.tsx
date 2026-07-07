@@ -7,6 +7,8 @@ import {
   listAvailableLivreurs, generateReceipt, relaunchDelivery,
 } from "@/lib/sales.functions";
 import { listCustomArticles, createCustomArticle } from "@/lib/custom_articles.functions";
+import { listAssistants as listAssistantsForBeneficiary } from "@/lib/payouts.functions";
+
 import { getMe } from "@/lib/auth.functions";
 import {
   ARTICLES, COLORS, STATUS_META, fmtMoney, formatAmount, getArticleLabel,
@@ -160,10 +162,16 @@ function SalesPage() {
                     {s.is_unassigned && !s.walk_in && !s.is_pickup && <span className="text-[10px] px-2 py-0.5 rounded-full bg-status-progress/20 text-status-progress-foreground">À prendre</span>}
                     {s.created_by_name && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                        {s.created_by_role === "admin" ? "Admin" : s.created_by_name}
+                        Par: {s.created_by_role === "admin" ? "Admin" : s.created_by_name}
+                      </span>
+                    )}
+                    {s.assistant_name && s.assistant_name !== s.created_by_name && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/15 text-primary">
+                        Pour: {s.assistant_name}
                       </span>
                     )}
                   </div>
+
                   <div className="mt-2 font-semibold">
                     {getArticleLabel(s.article)} · {s.dimension}
                     {s.tv_model && <span className="text-xs ml-1">({s.tv_model})</span>}
@@ -465,15 +473,23 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
   const [time, setTime] = useState(""); // HH:mm — optional delivery time
   const [walkIn, setWalkIn] = useState(false);
   const [assignedTo, setAssignedTo] = useState("");
+  const [beneficiaryId, setBeneficiaryId] = useState<string>(""); // "" = default (self si assistant, aucun si admin)
 
   const qc = useQueryClient();
   const fn = useServerFn(createSale);
   const livreursFn = useServerFn(listAvailableLivreurs);
   const customFn = useServerFn(listCustomArticles);
+  // Assistants list for "agent bénéficiaire"
+  const assistantsFn = useServerFn(listAssistantsForBeneficiary);
+  const { data: assistantsList = [] } = useQuery({
+    queryKey: ["assistants-beneficiary"],
+    queryFn: () => assistantsFn(), enabled: open,
+  });
 
   const { data: livreurs = [] } = useQuery({
     queryKey: ["available-livreurs"], queryFn: () => livreursFn(), enabled: open && !walkIn,
   });
+
   const anyCustom = main.article === "autre" || second?.article === "autre" || third?.article === "autre";
   const { data: customs = [] } = useQuery({
     queryKey: ["custom-articles"], queryFn: () => customFn(), enabled: open && anyCustom,
@@ -513,7 +529,9 @@ const create = useMutation({
       is_pickup: walkIn,
       walk_in: false,
       sale_date: saleDate || null,
+      beneficiary_id: beneficiaryId || null,
     };
+
 
     if (second && second.article) data.second_item = toPayload(second);
     if (third && third.article) data.third_item = toPayload(third);
@@ -527,7 +545,7 @@ const create = useMutation({
     setOpen(false);
     setMain(emptyItem()); setSecond(null); setThird(null);
     setPhone("+229");
-    setDate(""); setSaleDate(""); setTime(""); setAssignedTo(""); setWalkIn(false);
+    setDate(""); setSaleDate(""); setTime(""); setAssignedTo(""); setWalkIn(false); setBeneficiaryId("");
   },
     onError: (e: any) => toast.error(e.message),
   });

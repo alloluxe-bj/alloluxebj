@@ -6,7 +6,13 @@ function sinceDate7d(): string {
   return new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
 }
 
-// Returns delivered sales of the last 7 days (by sale_date), ready to be exported.
+// V6 — profit "fournisseur" = amount - supplier_price (SANS déduction des gains assistants).
+// Les gains équipe restent visibles uniquement dans le dashboard interne.
+function supplierProfit(s: any): number {
+  return Number(s.amount) - Number(s.supplier_price);
+}
+
+// Delivered sales — 7 derniers jours (by sale_date).
 export const exportLivredLast7Days = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -16,7 +22,7 @@ export const exportLivredLast7Days = createServerFn({ method: "GET" })
     const since = sinceDate7d();
     const { data, error } = await (supabase as any)
       .from("sales")
-      .select("article,dimension,color,amount,supplier_price,assistant_gain,sale_date")
+      .select("article,dimension,color,amount,supplier_price,sale_date")
       .eq("status", "livre")
       .is("deleted_at", null)
       .gte("sale_date", since)
@@ -28,57 +34,34 @@ export const exportLivredLast7Days = createServerFn({ method: "GET" })
       color: s.color,
       date: s.sale_date,
       amount: Number(s.amount),
-      profit: Number(s.amount) - Number(s.supplier_price) - Number(s.assistant_gain || 0),
+      profit: supplierProfit(s),
     }));
   });
 
-// Back-compat alias
 export const exportLivredLast6Days = exportLivredLast7Days;
 
-// Full weekly export — by sale_date (date métier).
-// Returns delivered + picked-up sales + team gains (admin only).
+// Weekly report — delivered + picked-up UNIQUEMENT (aucun détail interne).
 export const exportWeeklyReport = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
     const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
-    if (!(roles ?? []).some((r: any) => r.role === "admin")) throw new Error("Admin only");
+    const allowed = (roles ?? []).some((r: any) => r.role === "admin" || r.role === "supplier");
+    if (!allowed) throw new Error("Non autorisé");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const since = sinceDate7d();
 
     const { data: livred } = await (supabaseAdmin as any)
       .from("sales")
-      .select("article,dimension,color,amount,supplier_price,assistant_gain,sale_date,client_phone")
+      .select("article,dimension,color,amount,supplier_price,sale_date,client_phone")
       .eq("status", "livre").is("deleted_at", null).gte("sale_date", since)
       .order("sale_date", { ascending: false });
 
     const { data: pickedUp } = await (supabaseAdmin as any)
       .from("sales")
-      .select("article,dimension,color,amount,supplier_price,assistant_gain,sale_date,client_phone")
+      .select("article,dimension,color,amount,supplier_price,sale_date,client_phone")
       .eq("status", "picked_up").is("deleted_at", null).gte("sale_date", since)
       .order("sale_date", { ascending: false });
-
-    // Team gains (assistants) — week, by sale_date
-    const { data: assistantRoles } = await (supabaseAdmin as any)
-      .from("user_roles").select("user_id").eq("role", "assistant" as any);
-    const ids = (assistantRoles ?? []).map((r: any) => r.user_id);
-    const teamGains: { full_name: string; week_gains: number; week_sales: number }[] = [];
-    let weekTotal = 0;
-    if (ids.length) {
-      const { data: profiles } = await (supabaseAdmin as any)
-        .from("profiles").select("id,full_name,status,deleted_at").in("id", ids);
-      const active = (profiles ?? []).filter((p: any) => p.status === "approved" && !p.deleted_at);
-      for (const p of active) {
-        const { data: wk } = await (supabaseAdmin as any)
-          .from("sales").select("assistant_gain,status")
-          .eq("assistant_id", p.id).is("deleted_at", null)
-          .gte("sale_date", since).in("status", ["livre", "picked_up"]);
-        const gains = (wk ?? []).reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
-        weekTotal += gains;
-        teamGains.push({ full_name: (p.full_name ?? "") as string, week_gains: gains, week_sales: (wk ?? []).length });
-      }
-      teamGains.sort((a, b) => b.week_gains - a.week_gains);
-    }
 
     const mapRow = (s: any) => ({
       article: s.article as string,
@@ -87,20 +70,16 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
       date: (s.sale_date ?? "") as string,
       client_phone: (s.client_phone ?? "") as string,
       amount: Number(s.amount),
-      profit: Number(s.amount) - Number(s.supplier_price) - Number(s.assistant_gain || 0),
+      profit: supplierProfit(s),
     });
 
     return {
       delivered: (livred ?? []).map(mapRow),
       pickedUp: (pickedUp ?? []).map(mapRow),
-      teamGains,
-      teamWeekTotal: weekTotal,
     };
   });
 
-// Supplier-facing weekly total (single global number).
-// Inclut : profits livrés + profits retirés + gains équipe (semaine).
-// Le fournisseur ne voit AUCUN détail interne — uniquement un total global.
+// Supplier-facing weekly total — bénéfice complet, sans déduction interne.
 export const getSupplierWeeklyTotal = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -112,17 +91,14 @@ export const getSupplierWeeklyTotal = createServerFn({ method: "GET" })
     const since = sinceDate7d();
 
     const { data: sales } = await (supabaseAdmin as any)
-      .from("sales").select("amount,supplier_price,assistant_gain,status")
+      .from("sales").select("amount,supplier_price,status")
       .is("deleted_at", null).gte("sale_date", since)
       .in("status", ["livre", "picked_up"]);
-    const deliveredProfit = (sales ?? []).reduce((a: number, x: any) =>
-      a + (Number(x.amount) - Number(x.supplier_price) - Number(x.assistant_gain || 0)), 0);
-    const teamGains = (sales ?? []).reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
-    return { total: deliveredProfit + teamGains };
+    const total = (sales ?? []).reduce((a: number, x: any) => a + supplierProfit(x), 0);
+    return { total };
   });
 
-// Custom period export (admin only) — by sale_date.
-// Additive: does NOT modify the 7-day system.
+// Custom period — same rules (sans gains équipe).
 export const exportPeriodReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { start: string; end: string }) => {
@@ -138,39 +114,17 @@ export const exportPeriodReport = createServerFn({ method: "POST" })
 
     const { data: livred } = await (supabaseAdmin as any)
       .from("sales")
-      .select("article,dimension,color,amount,supplier_price,assistant_gain,sale_date,client_phone")
+      .select("article,dimension,color,amount,supplier_price,sale_date,client_phone")
       .eq("status", "livre").is("deleted_at", null)
       .gte("sale_date", data.start).lte("sale_date", data.end)
       .order("sale_date", { ascending: false });
 
     const { data: pickedUp } = await (supabaseAdmin as any)
       .from("sales")
-      .select("article,dimension,color,amount,supplier_price,assistant_gain,sale_date,client_phone")
+      .select("article,dimension,color,amount,supplier_price,sale_date,client_phone")
       .eq("status", "picked_up").is("deleted_at", null)
       .gte("sale_date", data.start).lte("sale_date", data.end)
       .order("sale_date", { ascending: false });
-
-    const { data: assistantRoles } = await (supabaseAdmin as any)
-      .from("user_roles").select("user_id").eq("role", "assistant" as any);
-    const ids = (assistantRoles ?? []).map((r: any) => r.user_id);
-    const teamGains: { full_name: string; week_gains: number; week_sales: number }[] = [];
-    let weekTotal = 0;
-    if (ids.length) {
-      const { data: profiles } = await (supabaseAdmin as any)
-        .from("profiles").select("id,full_name,status,deleted_at").in("id", ids);
-      const active = (profiles ?? []).filter((p: any) => p.status === "approved" && !p.deleted_at);
-      for (const p of active) {
-        const { data: wk } = await (supabaseAdmin as any)
-          .from("sales").select("assistant_gain,status")
-          .eq("assistant_id", p.id).is("deleted_at", null)
-          .gte("sale_date", data.start).lte("sale_date", data.end)
-          .in("status", ["livre", "picked_up"]);
-        const gains = (wk ?? []).reduce((a: number, x: any) => a + Number(x.assistant_gain || 0), 0);
-        weekTotal += gains;
-        teamGains.push({ full_name: (p.full_name ?? "") as string, week_gains: gains, week_sales: (wk ?? []).length });
-      }
-      teamGains.sort((a, b) => b.week_gains - a.week_gains);
-    }
 
     const mapRow = (s: any) => ({
       article: s.article as string,
@@ -179,7 +133,7 @@ export const exportPeriodReport = createServerFn({ method: "POST" })
       date: (s.sale_date ?? "") as string,
       client_phone: (s.client_phone ?? "") as string,
       amount: Number(s.amount),
-      profit: Number(s.amount) - Number(s.supplier_price) - Number(s.assistant_gain || 0),
+      profit: supplierProfit(s),
     });
 
     return {
@@ -187,8 +141,5 @@ export const exportPeriodReport = createServerFn({ method: "POST" })
       end: data.end,
       delivered: (livred ?? []).map(mapRow),
       pickedUp: (pickedUp ?? []).map(mapRow),
-      teamGains,
-      teamWeekTotal: weekTotal,
     };
   });
-

@@ -64,10 +64,11 @@ function DashboardPage() {
     setPeriodBusy(true);
     try {
       const report = await exportPeriodFn({ data: { start: periodStart, end: periodEnd } });
-      if (!report.delivered.length && !report.pickedUp.length && !report.teamGains.length) {
+      if (!report.delivered.length && !report.pickedUp.length) {
         toast.info("Aucune donnée sur la période sélectionnée."); return;
       }
       generatePeriodReportPdf(report);
+
     } catch (e: any) { toast.error(e.message); }
     finally { setPeriodBusy(false); }
   }
@@ -88,7 +89,7 @@ function DashboardPage() {
   async function downloadCsv() {
     try {
       const report = await exportFn();
-      if (!report.delivered.length && !report.pickedUp.length && !report.teamGains.length) {
+      if (!report.delivered.length && !report.pickedUp.length) {
         toast.info("Aucune donnée sur les 7 derniers jours."); return;
       }
       const lines: string[] = [];
@@ -111,14 +112,7 @@ function DashboardPage() {
           .map((x) => `"${String(x).replace(/"/g, '""')}"`).join(","));
       }
       lines.push(`"","","","TOTAL retirées","",${totalPickup}`);
-      lines.push("");
-      lines.push("=== GAINS ÉQUIPE (semaine) ===");
-      lines.push(["Assistant", "Ventes", "Gains (FCFA)"].join(","));
-      for (const t of report.teamGains) {
-        lines.push([t.full_name, t.week_sales, t.week_gains]
-          .map((x) => `"${String(x).replace(/"/g, '""')}"`).join(","));
-      }
-      lines.push(`"","TOTAL équipe",${report.teamWeekTotal}`);
+      lines.push(`"","","","TOTAL GLOBAL","",${totalDelivered + totalPickup}`);
       const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -131,12 +125,13 @@ function DashboardPage() {
   async function downloadPdf() {
     try {
       const report = await exportFn();
-      if (!report.delivered.length && !report.pickedUp.length && !report.teamGains.length) {
+      if (!report.delivered.length && !report.pickedUp.length) {
         toast.info("Aucune donnée sur les 7 derniers jours."); return;
       }
       generateWeeklyReportPdf(report);
     } catch (e: any) { toast.error(e.message); }
   }
+
 
   return (
     <div className="space-y-6">

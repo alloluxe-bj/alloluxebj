@@ -229,41 +229,33 @@ const PACK_GAIN: Record<string, number> = {
   "Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m60": 8000, // 3000+2000+3000
 };
 
+// V6 — Gain assistant = 40% du bénéfice (amount - supplier_price).
+// Prélèvement hebdomadaire (8 000 FCFA pub Facebook) appliqué au niveau semaine.
+export const WEEKLY_DEDUCTION = 8000;
+
 export function computeAssistantGain(
   article: string,
   dimension: string,
   amount: number,
+  tvModel?: string | null,
 ): number {
-  if (article === "armoire") {
-    if (dimension === "2 battants" && amount >= 70000 && amount <= 90000) return 5000;
-    if (dimension === "3 battants" && amount >= 110000 && amount <= 125000) return 10000;
-    return 0;
-  }
-  if (article === "complet") return PACK_GAIN[dimension] ?? 0;
-  if (article === "television" || article === "autre") return 0;
-  const key = `${article}|${dimension}|${Math.round(amount)}`;
-  return GAIN_TABLE[key] ?? 0;
+  const supplier = getSupplierPrice(article, dimension, tvModel);
+  const profit = Math.max(0, amount - supplier);
+  return Math.round(profit * 0.4);
 }
 
 // Range of possible gains for a given article+dimension (UX helper)
-export function getGainRange(article: string, dimension: string): { min: number; max: number } {
+export function getGainRange(article: string, dimension: string, tvModel?: string | null): { min: number; max: number } {
   if (!article || !dimension) return { min: 0, max: 0 };
-  if (article === "armoire") {
-    if (dimension === "2 battants") return { min: 5000, max: 5000 };
-    if (dimension === "3 battants") return { min: 10000, max: 10000 };
-    return { min: 0, max: 0 };
-  }
-  if (article === "complet") {
-    const g = PACK_GAIN[dimension] ?? 0;
-    return { min: g, max: g };
-  }
-  const prefix = `${article}|${dimension}|`;
-  const vals = Object.entries(GAIN_TABLE)
-    .filter(([k]) => k.startsWith(prefix))
-    .map(([, v]) => v);
-  if (!vals.length) return { min: 0, max: 0 };
-  return { min: Math.min(...vals), max: Math.max(...vals) };
+  const limits = getPriceLimits(article, dimension, tvModel);
+  const supplier = getSupplierPrice(article, dimension, tvModel);
+  if (!limits) return { min: 0, max: 0 };
+  return {
+    min: Math.round(Math.max(0, limits.min - supplier) * 0.4),
+    max: Math.round(Math.max(0, limits.max - supplier) * 0.4),
+  };
 }
+
 
 
 export const STATUS_META = {
