@@ -2,9 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
-  ARTICLES, COLORS, getSupplierPrice, isoWeekNumber, computeAssistantGain,
+  ARTICLES, COLORS, getSupplierPrice, isoWeekNumber,
   getPriceLimits, formatAmount, getArticleLabel,
 } from "./config";
+
 import { getTvSupplierPriceServer } from "./config.server";
 
 
@@ -76,7 +77,10 @@ const saleInput = itemSchema.extend({
   third_item: itemSchema.optional().nullable(),
   // Date métier (antidatage). Si absente, par défaut = aujourd'hui (côté DB).
   sale_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  // V6 — agent bénéficiaire (points/gains attribués à cet assistant)
+  beneficiary_id: z.string().uuid().optional().nullable(),
 });
+
 
 const supplierPickupInput = z.object({
   main: itemSchema,
@@ -136,7 +140,17 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
     }
   }
 
-  const assistant_gain = assistant ? computeAssistantGain(article, dimension, input.amount) : 0;
+  // V6 — 40% du bénéfice réel. Pour "autre", pas de supplier fiable → utilise custom_supplier_price.
+  let gainProfit = 0;
+  if (assistant) {
+    if (article === "autre") {
+      gainProfit = Math.max(0, input.amount - Number(input.custom_supplier_price ?? 0));
+    } else {
+      gainProfit = Math.max(0, input.amount - supplier_price);
+    }
+  }
+  const assistant_gain = assistant ? Math.round(gainProfit * 0.4) : 0;
+
   return {
     article, dimension, color, tv_model, amount: input.amount,
     quantity: input.quantity ?? 1,
@@ -177,9 +191,11 @@ export const createSale = createServerFn({ method: "POST" })
     const assistant = await isAssistant(supabase, userId);
     if (!admin && !assistant) throw new Error("Vous n'êtes pas autorisé à créer des ventes.");
 
-    const main = resolveItem(data, assistant);
-    const second = data.second_item ? resolveItem(data.second_item, assistant) : null;
-    const third = data.third_item ? resolveItem(data.third_item, assistant) : null;
+    // V6 — toujours calculer le gain potentiel, on l'appliquera si un bénéficiaire existe
+    const main = resolveItem(data, true);
+    const second = data.second_item ? resolveItem(data.second_item, true) : null;
+    const third = data.third_item ? resolveItem(data.third_item, true) : null;
+
 
     const items = [main, second, third].filter(Boolean) as Array<ReturnType<typeof resolveItem>>;
     const total_amount = items.reduce((s, it) => s + it.amount, 0);
@@ -206,6 +222,30 @@ export const createSale = createServerFn({ method: "POST" })
     const created_by_role = admin ? "admin" : "assistant";
     const created_by_name = admin ? "Admin" : (profile?.full_name || profile?.email || "Assistant");
 
+    // V6 — bénéficiaire (assistant qui reçoit points/gains).
+    // Défaut : soi-même si assistant, sinon aucun (admin).
+    let beneficiaryId: string | null = data.beneficiary_id ?? null;
+    if (!beneficiaryId && assistant) beneficiaryId = userId;
+    let beneficiaryName: string | null = null;
+    if (beneficiaryId) {
+      // Vérifier que c'est bien un assistant
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: bRoles } = await (supabaseAdmin as any)
+        .from("user_roles").select("role").eq("user_id", beneficiaryId);
+      const isAsst = (bRoles ?? []).some((r: any) => r.role === "assistant");
+      if (!isAsst) {
+        // Admin peut créer sans bénéficiaire ; sinon rejeter
+        if (beneficiaryId !== userId) throw new Error("Le bénéficiaire doit être un assistant.");
+        beneficiaryId = null;
+      } else {
+        const { data: bProf } = await (supabaseAdmin as any)
+          .from("profiles").select("full_name,email").eq("id", beneficiaryId).maybeSingle();
+        beneficiaryName = bProf?.full_name || bProf?.email || null;
+      }
+    }
+    // Le gain assistant s'applique dès qu'il y a un bénéficiaire
+    const finalGain = beneficiaryId ? total_gain : 0;
+
     const insert: any = {
       article: main.article,
       dimension: main.dimension,
@@ -221,8 +261,9 @@ export const createSale = createServerFn({ method: "POST" })
       second_item: second ? toItemJson(second) : null,
       third_item: third ? toItemJson(third) : null,
       assigned_to, is_unassigned,
-      assistant_id: assistant ? userId : null,
-      assistant_gain: total_gain,
+      assistant_id: beneficiaryId,
+      assistant_name: beneficiaryName,
+      assistant_gain: finalGain,
       walk_in,
       is_pickup,
       delivered_at: walk_in ? new Date().toISOString() : null,
@@ -231,6 +272,7 @@ export const createSale = createServerFn({ method: "POST" })
       // Date métier — antidatage si fournie, sinon aujourd'hui
       sale_date: data.sale_date || today,
     };
+
 
 
     const { data: row, error } = await supabase.from("sales").insert(insert).select("id").single();
@@ -898,4 +940,57 @@ export const getAssistantDashboard = createServerFn({ method: "GET" })
       gains_total: gains,
       weekly_total: weekGains - 8000,
     };
+  });
+
+// V6 — Transfert TOTAL de données d'un compte source vers un compte cible (admin only).
+// Réassigne toutes les ventes (assistant_id, created_by, delivered_by, etc.) + historique + payouts.
+// Pas de duplication : simple UPDATE.
+export const transferAccountData = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    sourceId: z.string().uuid(),
+    targetId: z.string().uuid(),
+  }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    if (data.sourceId === data.targetId) throw new Error("Compte source et cible identiques.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: targetProfile } = await (supabaseAdmin as any)
+      .from("profiles").select("full_name,email").eq("id", data.targetId).maybeSingle();
+    const targetName = targetProfile?.full_name || targetProfile?.email || null;
+
+    // Reassign sales
+    const upds = [
+      { field: "assistant_id" },
+      { field: "created_by" },
+      { field: "delivered_by" },
+      { field: "assigned_to" },
+    ];
+    let salesUpdated = 0;
+    for (const u of upds) {
+      const { count } = await (supabaseAdmin as any)
+        .from("sales").update({ [u.field]: data.targetId }, { count: "exact" })
+        .eq(u.field, data.sourceId).select("id", { count: "exact", head: true });
+      salesUpdated += count ?? 0;
+    }
+    // Refresh assistant_name snapshot on rows now owned by target
+    await (supabaseAdmin as any).from("sales")
+      .update({ assistant_name: targetName })
+      .eq("assistant_id", data.targetId);
+
+    // Reassign history + payouts + push subs
+    await (supabaseAdmin as any).from("history")
+      .update({ user_id: data.targetId }).eq("user_id", data.sourceId);
+    await (supabaseAdmin as any).from("assistant_payouts")
+      .update({ assistant_id: data.targetId }).eq("assistant_id", data.sourceId);
+    await (supabaseAdmin as any).from("push_subscriptions")
+      .update({ user_id: data.targetId }).eq("user_id", data.sourceId);
+
+    await logHistory(supabase, userId, {
+      entity_type: "account", entity_id: data.sourceId, action: "account_transferred",
+      details: { from: data.sourceId, to: data.targetId, sales_touched: salesUpdated },
+    });
+    return { ok: true, sales_touched: salesUpdated };
   });

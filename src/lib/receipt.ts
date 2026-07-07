@@ -160,13 +160,11 @@ export function generateReportPdf(rows: Array<{
   doc.save(`AlloLuxe_Point_${today}.pdf`);
 }
 
-// Weekly report PDF — only delivered sales, picked-up sales, and team gains.
-// Excludes everything else; totals shown clearly per section.
+// Weekly report PDF — delivered + picked-up sales only.
+// Aucune info interne (gains équipe, commissions) — vue fournisseur/admin propre.
 export function generateWeeklyReportPdf(report: {
   delivered: Array<{ article: string; dimension: string; color: string; date: string; amount: number; profit: number }>;
   pickedUp: Array<{ article: string; dimension: string; color: string; date: string; amount: number; profit: number }>;
-  teamGains: Array<{ full_name: string; week_gains: number; week_sales: number }>;
-  teamWeekTotal: number;
 }) {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
@@ -218,63 +216,28 @@ export function generateWeeklyReportPdf(report: {
     cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 8;
   }
 
-  // 1) Ventes livrées
   sectionTitle("✅ Ventes livrées");
   if (report.delivered.length) salesTable(report.delivered, totalDelivered, totalDeliveredAmount);
   else { doc.setFontSize(10); doc.setTextColor(150); doc.text("Aucune livraison sur la période.", 12, cursorY); cursorY += 8; }
 
-  // 2) Ventes retirées
   sectionTitle("🏪 Ventes retirées");
   if (report.pickedUp.length) salesTable(report.pickedUp, totalPickup, totalPickupAmount);
   else { doc.setFontSize(10); doc.setTextColor(150); doc.text("Aucun retrait sur la période.", 12, cursorY); cursorY += 8; }
 
-  // 3) Gains équipe
-  sectionTitle("👥 Gains équipe (semaine)");
-  if (report.teamGains.length) {
-    autoTable(doc, {
-      startY: cursorY,
-      head: [["Assistant", "Ventes", "Gains"]],
-      body: report.teamGains.map((t) => [t.full_name, String(t.week_sales), fmtMoney(t.week_gains)]),
-      foot: [["", "TOTAL", fmtMoney(report.teamWeekTotal)]],
-      headStyles: { fillColor: [40, 60, 130], textColor: 255, fontStyle: "bold" },
-      footStyles: { fillColor: [240, 240, 250], textColor: 30, fontStyle: "bold" },
-      bodyStyles: { fontSize: 10 },
-      columnStyles: {
-        0: { cellWidth: 90 },
-        1: { halign: "center", cellWidth: 30 },
-        2: { halign: "right", cellWidth: 50 },
-      },
-      margin: { left: 12, right: 12 },
-    });
-    cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 8;
-  } else {
-    doc.setFontSize(10); doc.setTextColor(150);
-    doc.text("Aucun gain équipe sur la période.", 12, cursorY);
-    cursorY += 8;
-  }
-
-  // Summary
   doc.setDrawColor(40, 60, 130); doc.setLineWidth(0.3);
   doc.line(12, cursorY, pageW - 12, cursorY); cursorY += 6;
-  doc.setFontSize(11); doc.setTextColor(40, 60, 130); doc.setFont("helvetica", "bold");
-  doc.text("Récapitulatif", 12, cursorY); cursorY += 6;
-  doc.setFontSize(10); doc.setTextColor(30); doc.setFont("helvetica", "normal");
-  doc.text(`Profit livraisons : ${fmtMoney(totalDelivered)}`, 12, cursorY); cursorY += 5;
-  doc.text(`Profit retraits   : ${fmtMoney(totalPickup)}`, 12, cursorY); cursorY += 5;
-  doc.text(`Gains équipe      : ${fmtMoney(report.teamWeekTotal)}`, 12, cursorY); cursorY += 7;
 
-  // TOTAL GLOBAL = livrées + retirées + gains équipe
-  const totalGlobal = totalDelivered + totalPickup + report.teamWeekTotal;
+  const totalGlobal = totalDelivered + totalPickup;
   doc.setFillColor(40, 60, 130);
   doc.rect(12, cursorY - 4, pageW - 24, 9, "F");
   doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(12);
   doc.text("TOTAL GLOBAL", 15, cursorY + 2);
   doc.text(fmtMoney(totalGlobal), pageW - 15, cursorY + 2, { align: "right" });
-  cursorY += 10;
 
   const today = new Date().toISOString().slice(0, 10);
   doc.save(`AlloLuxe_Point_${today}.pdf`);
 }
+
 
 // Custom period PDF — additive; identical structure to weekly, with period header.
 export function generatePeriodReportPdf(report: {
@@ -282,8 +245,6 @@ export function generatePeriodReportPdf(report: {
   end: string;
   delivered: Array<{ article: string; dimension: string; color: string; date: string; amount: number; profit: number }>;
   pickedUp: Array<{ article: string; dimension: string; color: string; date: string; amount: number; profit: number }>;
-  teamGains: Array<{ full_name: string; week_gains: number; week_sales: number }>;
-  teamWeekTotal: number;
 }) {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
@@ -345,35 +306,10 @@ export function generatePeriodReportPdf(report: {
   if (report.pickedUp.length) salesTable(report.pickedUp, totalPickup, totalPickupAmount);
   else { doc.setFontSize(10); doc.setTextColor(150); doc.text("Aucun retrait sur la période.", 12, cursorY); cursorY += 8; }
 
-  sectionTitle("👥 Gains équipe (période)");
-  if (report.teamGains.length) {
-    autoTable(doc, {
-      startY: cursorY,
-      head: [["Assistant", "Ventes", "Gains"]],
-      body: report.teamGains.map((t) => [t.full_name, String(t.week_sales), fmtMoney(t.week_gains)]),
-      foot: [["", "TOTAL", fmtMoney(report.teamWeekTotal)]],
-      headStyles: { fillColor: [40, 60, 130], textColor: 255, fontStyle: "bold" },
-      footStyles: { fillColor: [240, 240, 250], textColor: 30, fontStyle: "bold" },
-      bodyStyles: { fontSize: 10 },
-      columnStyles: { 0: { cellWidth: 90 }, 1: { halign: "center", cellWidth: 30 }, 2: { halign: "right", cellWidth: 50 } },
-      margin: { left: 12, right: 12 },
-    });
-    cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 8;
-  } else {
-    doc.setFontSize(10); doc.setTextColor(150);
-    doc.text("Aucun gain équipe sur la période.", 12, cursorY); cursorY += 8;
-  }
-
   doc.setDrawColor(40, 60, 130); doc.setLineWidth(0.3);
   doc.line(12, cursorY, pageW - 12, cursorY); cursorY += 6;
-  doc.setFontSize(11); doc.setTextColor(40, 60, 130); doc.setFont("helvetica", "bold");
-  doc.text("Récapitulatif", 12, cursorY); cursorY += 6;
-  doc.setFontSize(10); doc.setTextColor(30); doc.setFont("helvetica", "normal");
-  doc.text(`Profit livraisons : ${fmtMoney(totalDelivered)}`, 12, cursorY); cursorY += 5;
-  doc.text(`Profit retraits   : ${fmtMoney(totalPickup)}`, 12, cursorY); cursorY += 5;
-  doc.text(`Gains équipe      : ${fmtMoney(report.teamWeekTotal)}`, 12, cursorY); cursorY += 7;
 
-  const totalGlobal = totalDelivered + totalPickup + report.teamWeekTotal;
+  const totalGlobal = totalDelivered + totalPickup;
   doc.setFillColor(40, 60, 130);
   doc.rect(12, cursorY - 4, pageW - 24, 9, "F");
   doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(12);
@@ -382,5 +318,57 @@ export function generatePeriodReportPdf(report: {
 
   doc.save(`AlloLuxe_Point_${report.start}_${report.end}.pdf`);
 }
+
+// Assistant payout receipt (interne — reçu pour l'assistant après paiement).
+export function generatePayoutReceiptPdf(r: {
+  assistant_name: string;
+  week_start: string;
+  week_end: string;
+  profit_total: number;
+  gain_brut: number;
+  deduction: number;
+  gain_net: number;
+  paid_at: string;
+}) {
+  const doc = new jsPDF({ unit: "mm", format: "a5" });
+  const pageW = doc.internal.pageSize.getWidth();
+
+  doc.setFontSize(20); doc.setTextColor(40, 60, 130); doc.setFont("helvetica", "bold");
+  doc.text("AllôLuxe — Reçu de paiement", pageW / 2, 18, { align: "center" });
+
+  doc.setFontSize(10); doc.setTextColor(90, 90, 90); doc.setFont("helvetica", "normal");
+  doc.text(`Assistant : ${r.assistant_name}`, 15, 30);
+  doc.text(
+    `Semaine : ${new Date(r.week_start).toLocaleDateString("fr-FR")} → ${new Date(r.week_end).toLocaleDateString("fr-FR")}`,
+    15, 36,
+  );
+  doc.text(`Date de paiement : ${new Date(r.paid_at).toLocaleDateString("fr-FR")}`, 15, 42);
+
+  doc.setDrawColor(40, 60, 130); doc.line(15, 46, pageW - 15, 46);
+
+  let y = 55;
+  doc.setFontSize(11); doc.setTextColor(30);
+  const line = (label: string, val: string) => {
+    doc.setFont("helvetica", "normal"); doc.text(label, 15, y);
+    doc.setFont("helvetica", "bold"); doc.text(val, pageW - 15, y, { align: "right" });
+    y += 8;
+  };
+  line("Bénéfice généré (semaine)", fmtMoney(r.profit_total));
+  line("Gain brut (40%)", fmtMoney(r.gain_brut));
+  line("Prélèvement pub Facebook", `- ${fmtMoney(r.deduction)}`);
+
+  doc.setFillColor(40, 60, 130);
+  doc.rect(15, y - 4, pageW - 30, 10, "F");
+  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+  doc.text("Gain net payé", 18, y + 2);
+  doc.text(fmtMoney(r.gain_net), pageW - 18, y + 2, { align: "right" });
+
+  y += 20;
+  doc.setTextColor(120); doc.setFont("helvetica", "italic"); doc.setFontSize(9);
+  doc.text("Merci pour votre travail — AllôLuxe", pageW / 2, y, { align: "center" });
+
+  doc.save(`AlloLuxe_Recu_${r.assistant_name.replace(/\s+/g, "_")}_${r.week_start}.pdf`);
+}
+
 
 
