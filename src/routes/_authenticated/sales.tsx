@@ -354,7 +354,21 @@ function ItemForm({
         </Select>
       </div>
 
-      {item.article && !isCustom && (
+      {unit && (
+        <div className="space-y-1.5">
+          <Label>Quantité ({unit.label})</Label>
+          <Input type="number" min="1" step="1" placeholder={`Nombre de ${unit.label}s`}
+            value={item.quantity || ""}
+            onChange={(e) => onChange({ ...item, quantity: e.target.value })} />
+          <p className="text-[11px] text-muted-foreground">
+            Prix minimum : {formatAmount(unit.minPrice)} FCFA / {unit.label}
+            {isAdmin ? ` · Achat : ${formatAmount(unit.buyPrice)} FCFA / ${unit.label}` : ""}
+          </p>
+        </div>
+      )}
+
+      {item.article && !isCustom && !unit && (
+
         <div className="space-y-1.5">
           <Label>Dimension</Label>
           <Select value={item.dimension} onValueChange={(v) =>
