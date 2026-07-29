@@ -2,9 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
-  ARTICLES, COLORS, getSupplierPrice, isoWeekNumber,
-  getPriceLimits, formatAmount, getArticleLabel,
+  ARTICLES, getSupplierPrice, isoWeekNumber,
+  getPriceLimits, formatAmount, getArticleLabel, getUnitConfig,
 } from "./config";
+
 
 import { getTvSupplierPriceServer } from "./config.server";
 
@@ -39,25 +40,30 @@ async function logHistory(supabase: any, userId: string, entry: {
 // Also sanitizes second_item and third_item (multi-article).
 function stripItem(it: any): any {
   if (!it || typeof it !== "object") return it;
-  const { supplier_price, assistant_gain, ...rest } = it;
+  const { supplier_price, assistant_gain, profit, ...rest } = it;
   return rest;
 }
+
 function sanitizeSaleForRole(row: any, role: Role | null): any {
   if (!row || role === "admin") return row;
-  const { supplier_price, assistant_gain, ...rest } = row;
+  const { supplier_price, assistant_gain, total_profit, ...rest } = row;
   return {
     ...rest,
     supplier_price: null,
     assistant_gain: null,
+    total_profit: null,
     second_item: rest.second_item ? stripItem(rest.second_item) : null,
     third_item: rest.third_item ? stripItem(rest.third_item) : null,
+    extra_items: Array.isArray(rest.extra_items) ? rest.extra_items.map(stripItem) : null,
   };
 }
+
 
 const itemSchema = z.object({
   article: z.string().min(1),
   dimension: z.string().min(1).optional().default(""),
-  color: z.string().optional().nullable(),
+  color: z.string().trim().max(80).optional().nullable(),
+  color_image: z.string().trim().max(600).optional().nullable(),
   amount: z.number().nonnegative(),
   tv_model: z.string().optional().nullable(),
   quantity: z.number().int().positive().optional().nullable(),
@@ -75,6 +81,8 @@ const saleInput = itemSchema.extend({
   is_pickup: z.boolean().optional().default(false),
   second_item: itemSchema.optional().nullable(),
   third_item: itemSchema.optional().nullable(),
+  // Articles illimités (4e, 5e, …)
+  extra_items: z.array(itemSchema).max(20).optional().nullable(),
   // Date métier (antidatage). Si absente, par défaut = aujourd'hui (côté DB).
   sale_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   // V6 — agent bénéficiaire (points/gains attribués à cet assistant)
@@ -86,7 +94,9 @@ const supplierPickupInput = z.object({
   main: itemSchema,
   second_item: itemSchema.optional().nullable(),
   third_item: itemSchema.optional().nullable(),
+  extra_items: z.array(itemSchema).max(20).optional().nullable(),
 });
+
 
 // Resolve item: validates article + dimension + color and computes prices.
 function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
@@ -95,6 +105,8 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
   let supplier_price = 0;
   let custom_name: string | null = null;
   let tv_model: string | null = null;
+  const unit = getUnitConfig(article);
+  const quantity = Math.max(1, Number(input.quantity ?? 1));
 
   if (article === "television") {
     tv_model = (input.tv_model || "").trim();
@@ -109,7 +121,14 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
     if (!name) throw new Error("Article personnalisé requis.");
     custom_name = name;
     dimension = dimension || name;
-    supplier_price = Number(input.custom_supplier_price ?? 0);
+    supplier_price = Number(input.custom_supplier_price ?? 0) * quantity;
+  } else if (unit) {
+    // Article vendu à l'unité : quantité obligatoire, prix d'achat = achat unitaire × quantité
+    if (!input.quantity || input.quantity < 1) {
+      throw new Error(`Quantité requise pour ${getArticleLabel(article)} (${unit.label}).`);
+    }
+    dimension = `${quantity} ${unit.label}${quantity > 1 ? "s" : ""}`;
+    supplier_price = unit.buyPrice * quantity;
   } else if (article in ARTICLES) {
     supplier_price = getSupplierPrice(article, dimension);
     if (!supplier_price) throw new Error("Dimension invalide pour cet article.");
@@ -117,20 +136,28 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
     throw new Error("Article invalide.");
   }
 
-  // Color: not required for TV
+  // Couleur : obligatoire (texte OU image) pour tous les articles sauf TV.
   let color: string | null = null;
+  const color_image = (input.color_image || "").trim() || null;
   if (article !== "television") {
-    if (!input.color || !COLORS.includes(input.color as any)) {
-      throw new Error("Couleur invalide.");
+    color = (input.color || "").trim() || null;
+    if (!color && !color_image) {
+      throw new Error("Couleur obligatoire : indiquez un nom de couleur ou ajoutez une photo.");
     }
-    color = input.color;
   }
 
   // V5 — price limits validation (skip for "autre" / catalogue libre)
   if (article !== "autre") {
-    const limits = getPriceLimits(article, dimension, tv_model);
+    const limits = getPriceLimits(article, dimension, tv_model, quantity);
     if (limits) {
-      if (input.amount < limits.min || input.amount > limits.max) {
+      if (unit) {
+        if (input.amount < limits.min) {
+          throw new Error(
+            `Montant trop bas pour ${getArticleLabel(article)} (${quantity} ${unit.label}) — ` +
+            `minimum ${formatAmount(limits.min)} FCFA.`,
+          );
+        }
+      } else if (input.amount < limits.min || input.amount > limits.max) {
         throw new Error(
           `Montant invalide pour ${getArticleLabel(article)} ${dimension}` +
           `${tv_model ? " " + tv_model : ""} — autorisé entre ` +
@@ -140,23 +167,17 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
     }
   }
 
-  // V6 — 40% du bénéfice réel. Pour "autre", pas de supplier fiable → utilise custom_supplier_price.
-  let gainProfit = 0;
-  if (assistant) {
-    if (article === "autre") {
-      gainProfit = Math.max(0, input.amount - Number(input.custom_supplier_price ?? 0));
-    } else {
-      gainProfit = Math.max(0, input.amount - supplier_price);
-    }
-  }
-  const assistant_gain = assistant ? Math.round(gainProfit * 0.4) : 0;
+  // Bénéfice réel de la ligne
+  const profit = input.amount - supplier_price;
+  const assistant_gain = assistant ? Math.round(Math.max(0, profit) * 0.4) : 0;
 
   return {
-    article, dimension, color, tv_model, amount: input.amount,
-    quantity: input.quantity ?? 1,
-    supplier_price, assistant_gain, custom_name,
+    article, dimension, color, color_image, tv_model, amount: input.amount,
+    quantity,
+    supplier_price, profit, assistant_gain, custom_name,
   };
 }
+
 
 
 export const activateScheduled = createServerFn({ method: "POST" })
@@ -195,12 +216,14 @@ export const createSale = createServerFn({ method: "POST" })
     const main = resolveItem(data, true);
     const second = data.second_item ? resolveItem(data.second_item, true) : null;
     const third = data.third_item ? resolveItem(data.third_item, true) : null;
+    const extras = (data.extra_items ?? []).map((it) => resolveItem(it, true));
 
-
-    const items = [main, second, third].filter(Boolean) as Array<ReturnType<typeof resolveItem>>;
+    const items = [main, second, third, ...extras].filter(Boolean) as Array<ReturnType<typeof resolveItem>>;
     const total_amount = items.reduce((s, it) => s + it.amount, 0);
     const total_supplier = items.reduce((s, it) => s + it.supplier_price, 0);
     const total_gain = items.reduce((s, it) => s + it.assistant_gain, 0);
+    const total_profit = total_amount - total_supplier;
+
 
     const today = new Date().toISOString().slice(0, 10);
     const walk_in = !!data.walk_in;
@@ -257,10 +280,16 @@ export const createSale = createServerFn({ method: "POST" })
       scheduled_delivery_date: scheduled,
       delivery_time: data.delivery_time || null,
       status, week_number, created_by: userId,
-      items: main.custom_name ? { custom_name: main.custom_name, quantity: main.quantity } : null,
+      items: (main.custom_name || main.color_image || main.quantity > 1)
+        ? { custom_name: main.custom_name, quantity: main.quantity, color_image: main.color_image }
+        : null,
+
       second_item: second ? toItemJson(second) : null,
       third_item: third ? toItemJson(third) : null,
+      extra_items: extras.length ? extras.map(toItemJson) : null,
+      total_profit,
       assigned_to, is_unassigned,
+
       assistant_id: beneficiaryId,
       assistant_name: beneficiaryName,
       assistant_gain: finalGain,
@@ -336,9 +365,11 @@ export const createSupplierPickup = createServerFn({ method: "POST" })
     const main = resolveItem(data.main, false);
     const second = data.second_item ? resolveItem(data.second_item, false) : null;
     const third = data.third_item ? resolveItem(data.third_item, false) : null;
-    const items = [main, second, third].filter(Boolean) as Array<ReturnType<typeof resolveItem>>;
+    const extras = (data.extra_items ?? []).map((it) => resolveItem(it, false));
+    const items = [main, second, third, ...extras].filter(Boolean) as Array<ReturnType<typeof resolveItem>>;
     const total_amount = items.reduce((s, it) => s + it.amount, 0);
     const total_supplier = items.reduce((s, it) => s + it.supplier_price, 0);
+
 
     const { data: profile } = await supabase.from("profiles")
       .select("full_name,email").eq("id", userId).maybeSingle();
@@ -359,9 +390,14 @@ export const createSupplierPickup = createServerFn({ method: "POST" })
       created_by: userId,
       created_by_role: "supplier",
       created_by_name: supplierName,
-      items: main.custom_name ? { custom_name: main.custom_name, quantity: main.quantity } : null,
+      items: (main.custom_name || main.color_image || main.quantity > 1)
+        ? { custom_name: main.custom_name, quantity: main.quantity, color_image: main.color_image }
+        : null,
       second_item: second ? toItemJson(second) : null,
       third_item: third ? toItemJson(third) : null,
+      extra_items: extras.length ? extras.map(toItemJson) : null,
+      total_profit: total_amount - total_supplier,
+
       delivered_at: new Date().toISOString(),
       delivered_by: userId,
       assigned_to: null,
@@ -409,11 +445,14 @@ export const listSupplierPickups = createServerFn({ method: "GET" })
 function toItemJson(it: ReturnType<typeof resolveItem>) {
   return {
     article: it.article, dimension: it.dimension, color: it.color,
+    color_image: it.color_image,
     tv_model: it.tv_model, quantity: it.quantity,
     amount: it.amount, supplier_price: it.supplier_price,
+    profit: it.profit,
     assistant_gain: it.assistant_gain, custom_name: it.custom_name,
   };
 }
+
 
 const updateInput = z.object({ id: z.string().uuid() }).merge(saleInput.partial());
 
@@ -430,6 +469,7 @@ export const updateSale = createServerFn({ method: "POST" })
       const main = resolveItem({
         article: data.article, dimension: data.dimension ?? "",
         color: data.color ?? null,
+        color_image: data.color_image ?? null,
         amount: data.amount, tv_model: data.tv_model ?? null,
         quantity: data.quantity ?? null,
         custom_name: data.custom_name ?? null,
@@ -439,6 +479,9 @@ export const updateSale = createServerFn({ method: "POST" })
       patch.dimension = main.dimension;
       patch.color = main.color ?? "—";
       patch.tv_model = main.tv_model;
+      if (main.custom_name || main.color_image || main.quantity > 1) {
+        patch.items = { custom_name: main.custom_name, quantity: main.quantity, color_image: main.color_image };
+      }
       totalAmount += main.amount;
       totalSupplier += main.supplier_price;
     }
@@ -462,10 +505,17 @@ export const updateSale = createServerFn({ method: "POST" })
         patch.third_item = null;
       }
     }
+    if (data.extra_items !== undefined) {
+      const ex = (data.extra_items ?? []).map((it) => resolveItem(it, false));
+      patch.extra_items = ex.length ? ex.map(toItemJson) : null;
+      for (const e of ex) { totalAmount += e.amount; totalSupplier += e.supplier_price; }
+    }
     if (data.article !== undefined) {
       patch.amount = totalAmount;
       patch.supplier_price = totalSupplier;
+      patch.total_profit = totalAmount - totalSupplier;
     }
+
     if (data.client_phone !== undefined) patch.client_phone = data.client_phone;
     if (data.scheduled_delivery_date !== undefined) patch.scheduled_delivery_date = data.scheduled_delivery_date || null;
     if (data.delivery_time !== undefined) patch.delivery_time = data.delivery_time || null;

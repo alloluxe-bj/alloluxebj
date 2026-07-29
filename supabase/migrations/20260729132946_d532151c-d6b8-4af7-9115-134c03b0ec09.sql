@@ -1,0 +1,3 @@
+CREATE POLICY "article images read" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'article-images');
+CREATE POLICY "article images insert" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'article-images' AND owner = auth.uid());
+CREATE POLICY "article images delete own" ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'article-images' AND owner = auth.uid());

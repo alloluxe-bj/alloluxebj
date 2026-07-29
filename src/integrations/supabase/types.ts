@@ -606,6 +606,7 @@ export type Database = {
           delivered_by: string | null
           delivery_time: string | null
           dimension: string
+          extra_items: Json | null
           id: string
           is_pickup: boolean
           is_unassigned: boolean
@@ -622,6 +623,7 @@ export type Database = {
           status: Database["public"]["Enums"]["sale_status"]
           supplier_price: number
           third_item: Json | null
+          total_profit: number
           tv_model: string | null
           walk_in: boolean
           week_number: number
@@ -645,6 +647,7 @@ export type Database = {
           delivered_by?: string | null
           delivery_time?: string | null
           dimension: string
+          extra_items?: Json | null
           id?: string
           is_pickup?: boolean
           is_unassigned?: boolean
@@ -661,6 +664,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["sale_status"]
           supplier_price: number
           third_item?: Json | null
+          total_profit?: number
           tv_model?: string | null
           walk_in?: boolean
           week_number: number
@@ -684,6 +688,7 @@ export type Database = {
           delivered_by?: string | null
           delivery_time?: string | null
           dimension?: string
+          extra_items?: Json | null
           id?: string
           is_pickup?: boolean
           is_unassigned?: boolean
@@ -700,6 +705,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["sale_status"]
           supplier_price?: number
           third_item?: Json | null
+          total_profit?: number
           tv_model?: string | null
           walk_in?: boolean
           week_number?: number

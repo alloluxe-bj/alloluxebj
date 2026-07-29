@@ -5,7 +5,10 @@ export type ArticleConfig = {
   label: string;
   dimensions: { label: string; supplierPrice: number }[];
   noColor?: boolean;
+  /** Article vendu à l'unité (quantité obligatoire, pas de dimension) */
+  unit?: { label: string; minPrice: number; buyPrice: number };
 };
+
 
 // Order matters: this is the dropdown order in Sales form.
 export const ARTICLES: Record<string, ArticleConfig> = {
@@ -71,7 +74,28 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: "90/60", supplierPrice: 22500 },
     ],
   },
+  rideaux: {
+    label: "Rideaux",
+    dimensions: [],
+    unit: { label: "sachet", minPrice: 6000, buyPrice: 5000 },
+  },
+  barre_fer: {
+    label: "Barre de fer",
+    dimensions: [],
+    unit: { label: "mètre", minPrice: 1000, buyPrice: 700 },
+  },
+  bouchons: {
+    label: "Bouchons (barre de fer)",
+    dimensions: [],
+    unit: { label: "paire", minPrice: 1000, buyPrice: 800 },
+  },
+  fixeurs: {
+    label: "Fixeurs de rideaux",
+    dimensions: [],
+    unit: { label: "paire", minPrice: 1500, buyPrice: 1000 },
+  },
   autre: {
+
     label: "Article Autre (catalogue personnalisé)",
     dimensions: [],
   },
@@ -105,13 +129,28 @@ export function getTvSupplierPrice(dimension: string, model: string): number {
   return 0;
 }
 
-export function getSupplierPrice(articleKey: string, dimension: string, tvModel?: string | null): number {
+// Articles vendus à l'unité (quantité obligatoire)
+export function getUnitConfig(articleKey: string) {
+  return ARTICLES[articleKey]?.unit ?? null;
+}
+export function isUnitArticle(articleKey: string): boolean {
+  return !!ARTICLES[articleKey]?.unit;
+}
+
+export function getSupplierPrice(
+  articleKey: string,
+  dimension: string,
+  tvModel?: string | null,
+  quantity?: number | null,
+): number {
   if (articleKey === "television") return getTvSupplierPrice(dimension, tvModel || "");
   const a = ARTICLES[articleKey];
   if (!a) return 0;
+  if (a.unit) return a.unit.buyPrice * Math.max(1, Number(quantity ?? 1));
   const d = a.dimensions.find((x) => x.label === dimension);
   return d?.supplierPrice ?? 0;
 }
+
 
 export function getArticleLabel(key: string): string {
   return ARTICLES[key]?.label ?? key;
@@ -167,13 +206,20 @@ export function getPriceLimits(
   article: string,
   dimension: string,
   tvModel?: string | null,
+  quantity?: number | null,
 ): PriceRange | null {
   if (article === "television") {
     const p = TV_PRICES[dimension]?.[tvModel || ""];
     return p ? { min: p, max: p } : null;
   }
+  const unit = getUnitConfig(article);
+  if (unit) {
+    const q = Math.max(1, Number(quantity ?? 1));
+    return { min: unit.minPrice * q, max: Number.MAX_SAFE_INTEGER };
+  }
   return PRICE_LIMITS[article]?.[dimension] ?? null;
 }
+
 
 // ============================================================
 // ASSISTANT GAINS (V5) — table linéaire par +1000 F
@@ -238,10 +284,22 @@ export function computeAssistantGain(
   dimension: string,
   amount: number,
   tvModel?: string | null,
+  quantity?: number | null,
 ): number {
-  const supplier = getSupplierPrice(article, dimension, tvModel);
+  const supplier = getSupplierPrice(article, dimension, tvModel, quantity);
   const profit = Math.max(0, amount - supplier);
   return Math.round(profit * 0.4);
+}
+
+// Bénéfice = montant de vente − (prix d'achat × quantité)
+export function computeProfit(
+  article: string,
+  dimension: string,
+  amount: number,
+  tvModel?: string | null,
+  quantity?: number | null,
+): number {
+  return amount - getSupplierPrice(article, dimension, tvModel, quantity);
 }
 
 // Range of possible gains for a given article+dimension (UX helper)
@@ -249,12 +307,13 @@ export function getGainRange(article: string, dimension: string, tvModel?: strin
   if (!article || !dimension) return { min: 0, max: 0 };
   const limits = getPriceLimits(article, dimension, tvModel);
   const supplier = getSupplierPrice(article, dimension, tvModel);
-  if (!limits) return { min: 0, max: 0 };
+  if (!limits || limits.max === Number.MAX_SAFE_INTEGER) return { min: 0, max: 0 };
   return {
     min: Math.round(Math.max(0, limits.min - supplier) * 0.4),
     max: Math.round(Math.max(0, limits.max - supplier) * 0.4),
   };
 }
+
 
 
 
