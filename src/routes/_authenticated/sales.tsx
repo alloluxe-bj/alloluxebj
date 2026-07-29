@@ -405,29 +405,48 @@ function ItemForm({
 
       {!isTv && item.article && (
         <div className="space-y-1.5">
-          <Label>Couleur</Label>
-          <Select value={item.color} onValueChange={(v) => onChange({ ...item, color: v })}>
-            <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
-            <SelectContent>
-              {COLORS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <Label>Couleur <span className="text-destructive">*</span></Label>
+          {unit || isCustom ? (
+            <Input placeholder="Ex : Beige, Bordeaux…" maxLength={80}
+              value={item.color} onChange={(e) => onChange({ ...item, color: e.target.value })} />
+          ) : (
+            <Select value={item.color} onValueChange={(v) => onChange({ ...item, color: v })}>
+              <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
+              <SelectContent>
+                {COLORS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+          <div className="flex items-center gap-2 pt-1">
+            <ColorImageInput value={item.colorImage}
+              onChange={(p) => onChange({ ...item, colorImage: p })} />
+            <p className="text-[11px] text-muted-foreground">
+              Obligatoire : un nom de couleur <b>ou</b> une photo.
+            </p>
+          </div>
         </div>
       )}
 
       <div className="space-y-1.5">
-        <Label>Montant (FCFA)</Label>
+        <Label>Montant de vente (FCFA)</Label>
         <Input type="number" min="0" value={item.amount}
           onChange={(e) => onChange({ ...item, amount: e.target.value })} />
         <PriceGainHints
           article={item.article}
           dimension={item.dimension}
           tvModel={item.tv_model}
+          quantity={qty}
           amount={amt}
           isAssistant={isAssistant}
           currentGain={previewGain}
         />
+        {isAdmin && canPrice && amt > 0 && (
+          <p className={`text-[11px] font-medium ${previewProfit >= 0 ? "text-profit" : "text-destructive"}`}>
+            🧮 Bénéfice : {fmtMoney(previewProfit)}
+          </p>
+        )}
       </div>
+
     </div>
   );
 }
