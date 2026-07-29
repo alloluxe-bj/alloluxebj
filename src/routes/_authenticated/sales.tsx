@@ -516,12 +516,10 @@ function CustomArticlePicker({ item, onChange, customs, isAdmin }: {
 
 function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin: boolean }) {
   const [open, setOpen] = useState(false);
-  const [main, setMain] = useState<ItemDraft>(emptyItem());
-  const [second, setSecond] = useState<ItemDraft | null>(null);
-  const [third, setThird] = useState<ItemDraft | null>(null);
+  // Articles illimités — le 1er est l'article principal
+  const [items, setItems] = useState<ItemDraft[]>([emptyItem()]);
   const [phone, setPhone] = useState("+229");
   const [date, setDate] = useState("");
-  const [saleDate, setSaleDate] = useState(""); // Date métier (antidatage), vide = aujourd'hui
   const [time, setTime] = useState(""); // HH:mm — optional delivery time
   const [walkIn, setWalkIn] = useState(false);
   const [assignedTo, setAssignedTo] = useState("");
@@ -542,18 +540,28 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
     queryKey: ["available-livreurs"], queryFn: () => livreursFn(), enabled: open && !walkIn,
   });
 
-  const anyCustom = main.article === "autre" || second?.article === "autre" || third?.article === "autre";
+  const anyCustom = items.some((it) => it.article === "autre");
   const { data: customs = [] } = useQuery({
     queryKey: ["custom-articles"], queryFn: () => customFn(), enabled: open && anyCustom,
   });
+
+  const setItemAt = (i: number, it: ItemDraft) =>
+    setItems((prev) => prev.map((p, idx) => (idx === i ? it : p)));
+  const addItem = () => setItems((prev) => [...prev, emptyItem()]);
+  const removeItem = (i: number) => setItems((prev) => prev.filter((_, idx) => idx !== i));
 
   function toPayload(it: ItemDraft) {
     const payload: any = {
       article: it.article,
       dimension: it.dimension,
       color: it.color || null,
+      color_image: it.colorImage || null,
       amount: Number(it.amount),
     };
+    if (getUnitConfig(it.article)) {
+      payload.quantity = Math.max(1, Number(it.quantity) || 1);
+      payload.dimension = "";
+    }
     if (it.article === "television") {
       payload.tv_model = it.tv_model || null;
     }
@@ -568,48 +576,55 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
     return payload;
   }
 
-const create = useMutation({
-  mutationFn: () => {
-    // 🏬 "Retrait boutique" = is_pickup (NOT walk_in/livré).
-    // Backend will set status="ready_for_pickup" → 🏪 Retrait en attente.
-    const data: any = {
-      ...toPayload(main),
-      client_phone: phone,
-      scheduled_delivery_date: walkIn ? null : (date || null),
-      delivery_time: walkIn ? null : (time || null),
-      assigned_to: walkIn ? null : (assignedTo || null),
-      is_pickup: walkIn,
-      walk_in: false,
-      sale_date: saleDate || null,
-      beneficiary_id: beneficiaryId || null,
-    };
+  const totalAmount = items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+  const totalProfit = items.reduce((s, it) => {
+    const unit = getUnitConfig(it.article);
+    if (!it.article || (!it.dimension && !unit)) return s;
+    const q = Math.max(1, Number(it.quantity) || 1);
+    return s + computeProfit(it.article, it.dimension, Number(it.amount) || 0, it.tv_model, q);
+  }, 0);
 
+  const create = useMutation({
+    mutationFn: () => {
+      // 🏬 "Retrait boutique" = is_pickup (NOT walk_in/livré).
+      // Backend will set status="ready_for_pickup" → 🏪 Retrait en attente.
+      const [main, ...rest] = items;
+      const data: any = {
+        ...toPayload(main),
+        client_phone: phone,
+        scheduled_delivery_date: walkIn ? null : (date || null),
+        delivery_time: walkIn ? null : (time || null),
+        assigned_to: walkIn ? null : (assignedTo || null),
+        is_pickup: walkIn,
+        walk_in: false,
+        beneficiary_id: beneficiaryId || null,
+      };
+      if (rest[0]) data.second_item = toPayload(rest[0]);
+      if (rest[1]) data.third_item = toPayload(rest[1]);
+      if (rest.length > 2) data.extra_items = rest.slice(2).map(toPayload);
+      return fn({ data });
+    },
 
-    if (second && second.article) data.second_item = toPayload(second);
-    if (third && third.article) data.third_item = toPayload(third);
-
-    return fn({ data });
-  },
-
-  onSuccess: () => {
-    qc.invalidateQueries();
-    toast.success("Vente créée");
-    setOpen(false);
-    setMain(emptyItem()); setSecond(null); setThird(null);
-    setPhone("+229");
-    setDate(""); setSaleDate(""); setTime(""); setAssignedTo(""); setWalkIn(false); setBeneficiaryId("");
-  },
+    onSuccess: () => {
+      qc.invalidateQueries();
+      toast.success("Vente créée");
+      setOpen(false);
+      setItems([emptyItem()]);
+      setPhone("+229");
+      setDate(""); setTime(""); setAssignedTo(""); setWalkIn(false); setBeneficiaryId("");
+    },
     onError: (e: any) => toast.error(e.message),
   });
 
   const itemOk = (it: ItemDraft) => {
     if (!it.article || !it.amount) return false;
+    const hasColor = !!it.color?.trim() || !!it.colorImage;
     if (it.article === "television") return !!it.dimension && !!it.tv_model;
-    if (it.article === "autre") return !!it.customId;
-    return !!it.dimension && !!it.color;
+    if (it.article === "autre") return !!it.customId && hasColor;
+    if (getUnitConfig(it.article)) return Number(it.quantity) > 0 && hasColor;
+    return !!it.dimension && hasColor;
   };
-  const disabled = create.isPending || !itemOk(main) || !phone
-    || (!!second && !itemOk(second)) || (!!third && !itemOk(third));
+  const disabled = create.isPending || !phone || items.some((it) => !itemOk(it));
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -619,141 +634,142 @@ const create = useMutation({
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Nouvelle vente</DialogTitle></DialogHeader>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
-          <ItemForm item={main} onChange={setMain} isAdmin={isAdmin} isAssistant={isAssistant} customs={customs} />
 
-          {!second ? (
-            <Button type="button" variant="outline" className="w-full rounded-xl"
-              onClick={() => setSecond(emptyItem())}>
-              <Plus className="w-4 h-4 mr-1" /> Ajouter un 2e article
-            </Button>
-          ) : (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-semibold">2e article</Label>
-                <Button type="button" variant="ghost" size="sm"
-                  onClick={() => { setSecond(null); setThird(null); }}>
-                  <X className="w-4 h-4" />
-                </Button>
+          {/* 1️⃣ ARTICLES */}
+          <div className="space-y-3">
+            <Label className="text-sm font-semibold">1. Articles</Label>
+            {items.map((it, i) => (
+              <div key={i} className="space-y-2">
+                {i > 0 && (
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold text-muted-foreground">Article {i + 1}</Label>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => removeItem(i)}>
+                      <X className="w-4 h-4" />
+                    </Button>
+                  </div>
+                )}
+                <ItemForm item={it} onChange={(v) => setItemAt(i, v)}
+                  isAdmin={isAdmin} isAssistant={isAssistant} customs={customs} />
               </div>
-              <ItemForm item={second} onChange={setSecond} isAdmin={isAdmin} isAssistant={isAssistant} customs={customs} />
-            </div>
-          )}
-
-          {second && !third && (
-            <Button type="button" variant="outline" className="w-full rounded-xl"
-              onClick={() => setThird(emptyItem())}>
-              <Plus className="w-4 h-4 mr-1" /> Ajouter un 3e article
+            ))}
+            <Button type="button" variant="outline" className="w-full rounded-xl" onClick={addItem}>
+              <Plus className="w-4 h-4 mr-1" /> Ajouter un article
             </Button>
-          )}
-          {third && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-semibold">3e article</Label>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setThird(null)}>
-                  <X className="w-4 h-4" />
-                </Button>
-              </div>
-              <ItemForm item={third} onChange={setThird} isAdmin={isAdmin} isAssistant={isAssistant} customs={customs} />
-            </div>
-          )}
-
-          {anyCustom && (
-            <CatalogAddForm onAdded={() => qc.invalidateQueries({ queryKey: ["custom-articles"] })} />
-          )}
-
-          <div className="space-y-1.5">
-            <Label>Numéro du client</Label>
-            <Input
-  type="tel"
-  required
-  inputMode="numeric"
-  pattern="\+229[0-9]{8,10}"
-  title="Format : +229 suivi de 8 à 10 chiffres"
-  maxLength={14}
-  value={phone}
-  onChange={(e) => {
-    let value = e.target.value;
-    if (!value.startsWith("+229")) {
-      value = "+229" + value.replace(/^\+?229?/, "");
-    }
-    const digits = value.replace("+229", "").replace(/\D/g, "").slice(0, 10);
-    setPhone("+229" + digits);
-  }}
-  onKeyDown={(e) => {
-    // Empêcher la suppression du préfixe +229
-    const input = e.currentTarget;
-    if ((e.key === "Backspace" || e.key === "Delete") &&
-        input.selectionStart !== null && input.selectionStart <= 4) {
-      e.preventDefault();
-    }
-  }}
-/>
+            {anyCustom && (
+              <CatalogAddForm onAdded={() => qc.invalidateQueries({ queryKey: ["custom-articles"] })} />
+            )}
           </div>
 
-          {(isAdmin || isAssistant) && assistantsList.length > 0 && (
-            <div className="space-y-1.5">
-              <Label>👤 Agent bénéficiaire (points / gains)</Label>
-              <Select value={beneficiaryId} onValueChange={setBeneficiaryId}>
-                <SelectTrigger>
-                  <SelectValue placeholder={isAssistant ? "Par défaut : moi-même" : "Aucun (admin)"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {isAdmin && <SelectItem value="__none__" disabled>— Aucun (admin) —</SelectItem>}
-                  {assistantsList.map((a: any) => (
-                    <SelectItem key={a.id} value={a.id}>{a.full_name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-[11px] text-muted-foreground">
-                Les points, gains et statistiques seront attribués à cet agent.
-              </p>
+          {/* 2️⃣ MONTANTS */}
+          <div className="rounded-xl border p-3 bg-secondary/40 space-y-1">
+            <Label className="text-sm font-semibold">2. Montants</Label>
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Total vente</span>
+              <b>{fmtMoney(totalAmount)}</b>
             </div>
-          )}
+            {isAdmin && (
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Bénéfice total</span>
+                <b className={totalProfit >= 0 ? "text-profit" : "text-destructive"}>{fmtMoney(totalProfit)}</b>
+              </div>
+            )}
+          </div>
 
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={walkIn} onCheckedChange={(v) => setWalkIn(!!v)} />
-            🏬 Retrait boutique (vente directe — pas de livraison)
-          </label>
+          {/* 3️⃣ CLIENT */}
+          <div className="space-y-3">
+            <Label className="text-sm font-semibold">3. Client</Label>
+            <div className="space-y-1.5">
+              <Label>Numéro du client</Label>
+              <Input
+                type="tel"
+                required
+                inputMode="numeric"
+                pattern="\+229[0-9]{8,10}"
+                title="Format : +229 suivi de 8 à 10 chiffres"
+                maxLength={14}
+                value={phone}
+                onChange={(e) => {
+                  let value = e.target.value;
+                  if (!value.startsWith("+229")) {
+                    value = "+229" + value.replace(/^\+?229?/, "");
+                  }
+                  const digits = value.replace("+229", "").replace(/\D/g, "").slice(0, 10);
+                  setPhone("+229" + digits);
+                }}
+                onKeyDown={(e) => {
+                  // Empêcher la suppression du préfixe +229
+                  const input = e.currentTarget;
+                  if ((e.key === "Backspace" || e.key === "Delete") &&
+                      input.selectionStart !== null && input.selectionStart <= 4) {
+                    e.preventDefault();
+                  }
+                }}
+              />
+            </div>
 
-
-          {!walkIn && (
-            <>
+            {(isAdmin || isAssistant) && assistantsList.length > 0 && (
               <div className="space-y-1.5">
-                <Label>Livreur (optionnel)</Label>
-                <Select value={assignedTo} onValueChange={setAssignedTo}>
-                  <SelectTrigger><SelectValue placeholder={livreurs.length ? "Assigner à un livreur" : "Aucun livreur — fallback 'Je gère'"} /></SelectTrigger>
+                <Label>👤 Agent bénéficiaire (points / gains)</Label>
+                <Select value={beneficiaryId} onValueChange={setBeneficiaryId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder={isAssistant ? "Par défaut : moi-même" : "Aucun (admin)"} />
+                  </SelectTrigger>
                   <SelectContent>
-                    {livreurs.map((l: any) => (
-                      <SelectItem key={l.id} value={l.id}>{l.full_name}</SelectItem>
+                    {isAdmin && <SelectItem value="__none__" disabled>— Aucun (admin) —</SelectItem>}
+                    {assistantsList.map((a: any) => (
+                      <SelectItem key={a.id} value={a.id}>{a.full_name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-[11px] text-muted-foreground">Sans assignation: visible par tous les livreurs (premier clic gagne).</p>
-              </div>
-              <div className="space-y-1.5">
-                <Label>📅 Date de la vente (antidatage)</Label>
-                <Input type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} />
-                <p className="text-[11px] text-muted-foreground">Vide = aujourd'hui. Sert au calcul des stats et de la semaine.</p>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Date de livraison (optionnel)</Label>
-                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>🕒 Heure de livraison (optionnel)</Label>
-                <Input
-                  type="time"
-                  step={300}
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                  className="font-mono"
-                />
                 <p className="text-[11px] text-muted-foreground">
-                  Permet de prioriser les livraisons urgentes pour le livreur.
+                  Les points, gains et statistiques seront attribués à cet agent.
                 </p>
               </div>
-            </>
-          )}
+            )}
+          </div>
+
+          {/* 4️⃣ LIVRAISON */}
+          <div className="space-y-3">
+            <Label className="text-sm font-semibold">4. Livraison</Label>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={walkIn} onCheckedChange={(v) => setWalkIn(!!v)} />
+              🏬 Retrait boutique (vente directe — pas de livraison)
+            </label>
+
+            {!walkIn && (
+              <>
+                <div className="space-y-1.5">
+                  <Label>Livreur (optionnel)</Label>
+                  <Select value={assignedTo} onValueChange={setAssignedTo}>
+                    <SelectTrigger><SelectValue placeholder={livreurs.length ? "Assigner à un livreur" : "Aucun livreur — fallback 'Je gère'"} /></SelectTrigger>
+                    <SelectContent>
+                      {livreurs.map((l: any) => (
+                        <SelectItem key={l.id} value={l.id}>{l.full_name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">Sans assignation: visible par tous les livreurs (premier clic gagne).</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Date de livraison (optionnel)</Label>
+                  <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>🕒 Heure de livraison (optionnel)</Label>
+                  <Input
+                    type="time"
+                    step={300}
+                    value={time}
+                    onChange={(e) => setTime(e.target.value)}
+                    className="font-mono"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Permet de prioriser les livraisons urgentes pour le livreur.
+                  </p>
+                </div>
+              </>
+            )}
+          </div>
 
           <Button type="submit" className="w-full rounded-xl" disabled={disabled}>
             {create.isPending ? "..." : "Créer la vente"}
@@ -763,6 +779,7 @@ const create = useMutation({
     </Dialog>
   );
 }
+
 
 function CatalogAddForm({ onAdded }: { onAdded: () => void }) {
   const [name, setName] = useState("");
