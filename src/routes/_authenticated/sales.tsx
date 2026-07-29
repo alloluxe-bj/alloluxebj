@@ -13,10 +13,13 @@ import { getMe } from "@/lib/auth.functions";
 import {
   ARTICLES, COLORS, STATUS_META, fmtMoney, formatAmount, getArticleLabel,
   computeAssistantGain, getGainRange, getPriceLimits, waLink, RECEIPT_WHATSAPP_MESSAGE,
-  getTvModelOptions, CUSTOM_CATEGORIES, ISSUE_REASON_LABELS, type SaleStatus,
+  getTvModelOptions, CUSTOM_CATEGORIES, ISSUE_REASON_LABELS, getUnitConfig, computeProfit,
+  type SaleStatus,
 } from "@/lib/config";
+import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
 
 import { generateReceiptPdf } from "@/lib/receipt";
+
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
