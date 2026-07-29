@@ -36,6 +36,7 @@ type ItemDraft = {
   article: string;
   dimension: string;
   color: string;
+  colorImage?: string | null;
   amount: string;
   tv_model?: string;
   quantity?: string;
@@ -43,8 +44,9 @@ type ItemDraft = {
 };
 
 function emptyItem(): ItemDraft {
-  return { article: "", dimension: "", color: "", amount: "" };
+  return { article: "", dimension: "", color: "", amount: "", colorImage: null, quantity: "" };
 }
+
 
 function SalesPage() {
   const listFn = useServerFn(listSales);
