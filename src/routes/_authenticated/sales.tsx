@@ -452,23 +452,31 @@ function ItemForm({
 }
 
 function PriceGainHints({
-  article, dimension, tvModel, amount, isAssistant, currentGain,
+  article, dimension, tvModel, quantity, amount, isAssistant, currentGain,
 }: {
-  article: string; dimension: string; tvModel?: string;
+  article: string; dimension: string; tvModel?: string; quantity?: number;
   amount: number; isAssistant: boolean; currentGain: number;
 }) {
-  if (!article || !dimension) return null;
-  const limits = getPriceLimits(article, dimension, tvModel || null);
-  const gainRange = isAssistant ? getGainRange(article, dimension) : null;
-  const outOfBounds = limits && amount > 0 && (amount < limits.min || amount > limits.max);
+  const unit = getUnitConfig(article);
+  if (!article || (!dimension && !unit)) return null;
+  const limits = getPriceLimits(article, dimension, tvModel || null, quantity ?? 1);
+  const gainRange = isAssistant && !unit ? getGainRange(article, dimension) : null;
+  const openEnded = !!limits && limits.max === Number.MAX_SAFE_INTEGER;
+  const outOfBounds = limits && amount > 0
+    && (amount < limits.min || (!openEnded && amount > limits.max));
   return (
     <div className="space-y-1 mt-1">
       {limits && (
         <p className={`text-[11px] ${outOfBounds ? "text-destructive font-medium" : "text-muted-foreground"}`}>
-          💰 Prix autorisé: {formatAmount(limits.min)}
-          {limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA
+          {openEnded
+            ? `💰 Prix minimum: ${formatAmount(limits.min)} FCFA`
+            : `💰 Prix autorisé: ${formatAmount(limits.min)}${limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA`}
         </p>
       )}
+      {isAssistant && unit && amount > 0 && (
+        <p className="text-[11px] text-primary">🎁 Gain estimé: <b>{formatAmount(currentGain)}</b> FCFA</p>
+      )}
+
       {isAssistant && gainRange && gainRange.max > 0 && (
         <>
           <p className="text-[11px] text-primary">
