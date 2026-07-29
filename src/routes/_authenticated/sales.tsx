@@ -329,11 +329,17 @@ function ItemForm({
 }) {
   const isTv = item.article === "television";
   const isCustom = item.article === "autre";
-  const dims = item.article && !isCustom ? ARTICLES[item.article]?.dimensions ?? [] : [];
+  const unit = getUnitConfig(item.article);
+  const dims = item.article && !isCustom && !unit ? ARTICLES[item.article]?.dimensions ?? [] : [];
   const tvModels = isTv ? getTvModelOptions(item.dimension) : [];
   const amt = Number(item.amount) || 0;
-  const previewGain = isAssistant && item.article && item.dimension && amt > 0
-    ? computeAssistantGain(item.article, item.dimension, amt) : 0;
+  const qty = Math.max(1, Number(item.quantity) || 1);
+  const canPrice = !!item.article && (!!item.dimension || !!unit);
+  const previewGain = isAssistant && canPrice && amt > 0
+    ? computeAssistantGain(item.article, item.dimension, amt, item.tv_model, qty) : 0;
+  const previewProfit = canPrice && amt > 0
+    ? computeProfit(item.article, item.dimension, amt, item.tv_model, qty) : 0;
+
 
   return (
     <div className="space-y-3 rounded-xl border p-3 bg-card">
