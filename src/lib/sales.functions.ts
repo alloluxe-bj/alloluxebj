@@ -95,6 +95,8 @@ const saleInput = itemSchema.extend({
   sale_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   // V6 — agent bénéficiaire (points/gains attribués à cet assistant)
   beneficiary_id: z.string().uuid().optional().nullable(),
+  // V7 — commentaire / précisions libres sur la commande
+  comment: z.string().trim().max(1000).optional().nullable(),
 });
 
 
@@ -103,7 +105,9 @@ const supplierPickupInput = z.object({
   second_item: itemSchema.optional().nullable(),
   third_item: itemSchema.optional().nullable(),
   extra_items: z.array(itemSchema).max(20).optional().nullable(),
+  comment: z.string().trim().max(1000).optional().nullable(),
 });
+
 
 
 // Resolve item: validates article + dimension + color and computes prices.
