@@ -595,8 +595,10 @@ export type Database = {
           assistant_id: string | null
           assistant_name: string | null
           cancellation_reason: string | null
+          cancelled_at: string | null
           client_phone: string
           color: string
+          comment: string | null
           created_at: string
           created_by: string | null
           created_by_name: string | null
@@ -617,6 +619,7 @@ export type Database = {
           issue_reported_at: string | null
           issue_reported_by: string | null
           items: Json | null
+          picked_up_at: string | null
           sale_date: string
           scheduled_delivery_date: string | null
           second_item: Json | null
@@ -636,8 +639,10 @@ export type Database = {
           assistant_id?: string | null
           assistant_name?: string | null
           cancellation_reason?: string | null
+          cancelled_at?: string | null
           client_phone: string
           color: string
+          comment?: string | null
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
@@ -658,6 +663,7 @@ export type Database = {
           issue_reported_at?: string | null
           issue_reported_by?: string | null
           items?: Json | null
+          picked_up_at?: string | null
           sale_date?: string
           scheduled_delivery_date?: string | null
           second_item?: Json | null
@@ -677,8 +683,10 @@ export type Database = {
           assistant_id?: string | null
           assistant_name?: string | null
           cancellation_reason?: string | null
+          cancelled_at?: string | null
           client_phone?: string
           color?: string
+          comment?: string | null
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
@@ -699,6 +707,7 @@ export type Database = {
           issue_reported_at?: string | null
           issue_reported_by?: string | null
           items?: Json | null
+          picked_up_at?: string | null
           sale_date?: string
           scheduled_delivery_date?: string | null
           second_item?: Json | null
@@ -747,6 +756,7 @@ export type Database = {
         Args: { _conv: string; _user: string }
         Returns: boolean
       }
+      purge_cancelled_sales: { Args: never; Returns: number }
     }
     Enums: {
       app_role: "admin" | "delivery" | "assistant" | "supplier" | "supervisor"
