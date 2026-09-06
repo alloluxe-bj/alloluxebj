@@ -10,7 +10,7 @@ import {
 import { getTvSupplierPriceServer } from "./config.server";
 
 
-type Role = "admin" | "assistant" | "delivery";
+type Role = "admin" | "assistant" | "delivery" | "supervisor" | "supplier";
 
 async function getRoles(supabase: any, userId: string): Promise<string[]> {
   const { data } = await supabase.from("user_roles").select("role").eq("user_id", userId);
@@ -22,10 +22,15 @@ async function isAdmin(supabase: any, userId: string) {
 async function isAssistant(supabase: any, userId: string) {
   return (await getRoles(supabase, userId)).includes("assistant");
 }
+async function isSupervisor(supabase: any, userId: string) {
+  return (await getRoles(supabase, userId)).includes("supervisor");
+}
 async function resolveRole(supabase: any, userId: string): Promise<Role | null> {
   const r = await getRoles(supabase, userId);
   if (r.includes("admin")) return "admin";
   if (r.includes("assistant")) return "assistant";
+  if (r.includes("supervisor")) return "supervisor";
+  if (r.includes("supplier")) return "supplier";
   if (r.includes("delivery")) return "delivery";
   return null;
 }
@@ -37,26 +42,29 @@ async function logHistory(supabase: any, userId: string, entry: {
 }
 
 // Strip sensitive financial fields from sales rows for non-admin roles.
-// Also sanitizes second_item and third_item (multi-article).
-function stripItem(it: any): any {
+// Livreur / Superviseur / Fournisseur ne voient JAMAIS les gains internes.
+// L'assistant bénéficiaire voit uniquement SON gain (pas le prix d'achat ni le bénéfice).
+function stripItem(it: any, keepGain = false): any {
   if (!it || typeof it !== "object") return it;
   const { supplier_price, assistant_gain, profit, ...rest } = it;
-  return rest;
+  return keepGain ? { ...rest, assistant_gain } : rest;
 }
 
 function sanitizeSaleForRole(row: any, role: Role | null): any {
   if (!row || role === "admin") return row;
+  const keepGain = role === "assistant";
   const { supplier_price, assistant_gain, total_profit, ...rest } = row;
   return {
     ...rest,
     supplier_price: null,
-    assistant_gain: null,
+    assistant_gain: keepGain ? (assistant_gain ?? 0) : null,
     total_profit: null,
-    second_item: rest.second_item ? stripItem(rest.second_item) : null,
-    third_item: rest.third_item ? stripItem(rest.third_item) : null,
-    extra_items: Array.isArray(rest.extra_items) ? rest.extra_items.map(stripItem) : null,
+    second_item: rest.second_item ? stripItem(rest.second_item, keepGain) : null,
+    third_item: rest.third_item ? stripItem(rest.third_item, keepGain) : null,
+    extra_items: Array.isArray(rest.extra_items) ? rest.extra_items.map((i: any) => stripItem(i, keepGain)) : null,
   };
 }
+
 
 
 const itemSchema = z.object({
@@ -87,6 +95,8 @@ const saleInput = itemSchema.extend({
   sale_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   // V6 — agent bénéficiaire (points/gains attribués à cet assistant)
   beneficiary_id: z.string().uuid().optional().nullable(),
+  // V7 — commentaire / précisions libres sur la commande
+  comment: z.string().trim().max(1000).optional().nullable(),
 });
 
 
@@ -95,7 +105,9 @@ const supplierPickupInput = z.object({
   second_item: itemSchema.optional().nullable(),
   third_item: itemSchema.optional().nullable(),
   extra_items: z.array(itemSchema).max(20).optional().nullable(),
+  comment: z.string().trim().max(1000).optional().nullable(),
 });
+
 
 
 // Resolve item: validates article + dimension + color and computes prices.
@@ -300,6 +312,8 @@ export const createSale = createServerFn({ method: "POST" })
       created_by_role, created_by_name,
       // Date métier — antidatage si fournie, sinon aujourd'hui
       sale_date: data.sale_date || today,
+      comment: (data.comment || "").trim() || null,
+
     };
 
 
@@ -397,9 +411,13 @@ export const createSupplierPickup = createServerFn({ method: "POST" })
       third_item: third ? toItemJson(third) : null,
       extra_items: extras.length ? extras.map(toItemJson) : null,
       total_profit: total_amount - total_supplier,
+      comment: (data.comment || "").trim() || null,
+
 
       delivered_at: new Date().toISOString(),
+      picked_up_at: new Date().toISOString(),
       delivered_by: userId,
+
       assigned_to: null,
       is_unassigned: false,
     };
