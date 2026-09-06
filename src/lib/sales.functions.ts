@@ -415,7 +415,9 @@ export const createSupplierPickup = createServerFn({ method: "POST" })
 
 
       delivered_at: new Date().toISOString(),
+      picked_up_at: new Date().toISOString(),
       delivered_by: userId,
+
       assigned_to: null,
       is_unassigned: false,
     };
