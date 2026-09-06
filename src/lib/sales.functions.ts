@@ -312,6 +312,8 @@ export const createSale = createServerFn({ method: "POST" })
       created_by_role, created_by_name,
       // Date métier — antidatage si fournie, sinon aujourd'hui
       sale_date: data.sale_date || today,
+      comment: (data.comment || "").trim() || null,
+
     };
 
 
