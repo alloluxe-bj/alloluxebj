@@ -10,7 +10,7 @@ import {
 import { getTvSupplierPriceServer } from "./config.server";
 
 
-type Role = "admin" | "assistant" | "delivery";
+type Role = "admin" | "assistant" | "delivery" | "supervisor" | "supplier";
 
 async function getRoles(supabase: any, userId: string): Promise<string[]> {
   const { data } = await supabase.from("user_roles").select("role").eq("user_id", userId);
@@ -22,10 +22,15 @@ async function isAdmin(supabase: any, userId: string) {
 async function isAssistant(supabase: any, userId: string) {
   return (await getRoles(supabase, userId)).includes("assistant");
 }
+async function isSupervisor(supabase: any, userId: string) {
+  return (await getRoles(supabase, userId)).includes("supervisor");
+}
 async function resolveRole(supabase: any, userId: string): Promise<Role | null> {
   const r = await getRoles(supabase, userId);
   if (r.includes("admin")) return "admin";
   if (r.includes("assistant")) return "assistant";
+  if (r.includes("supervisor")) return "supervisor";
+  if (r.includes("supplier")) return "supplier";
   if (r.includes("delivery")) return "delivery";
   return null;
 }
@@ -37,26 +42,29 @@ async function logHistory(supabase: any, userId: string, entry: {
 }
 
 // Strip sensitive financial fields from sales rows for non-admin roles.
-// Also sanitizes second_item and third_item (multi-article).
-function stripItem(it: any): any {
+// Livreur / Superviseur / Fournisseur ne voient JAMAIS les gains internes.
+// L'assistant bénéficiaire voit uniquement SON gain (pas le prix d'achat ni le bénéfice).
+function stripItem(it: any, keepGain = false): any {
   if (!it || typeof it !== "object") return it;
   const { supplier_price, assistant_gain, profit, ...rest } = it;
-  return rest;
+  return keepGain ? { ...rest, assistant_gain } : rest;
 }
 
 function sanitizeSaleForRole(row: any, role: Role | null): any {
   if (!row || role === "admin") return row;
+  const keepGain = role === "assistant";
   const { supplier_price, assistant_gain, total_profit, ...rest } = row;
   return {
     ...rest,
     supplier_price: null,
-    assistant_gain: null,
+    assistant_gain: keepGain ? (assistant_gain ?? 0) : null,
     total_profit: null,
-    second_item: rest.second_item ? stripItem(rest.second_item) : null,
-    third_item: rest.third_item ? stripItem(rest.third_item) : null,
-    extra_items: Array.isArray(rest.extra_items) ? rest.extra_items.map(stripItem) : null,
+    second_item: rest.second_item ? stripItem(rest.second_item, keepGain) : null,
+    third_item: rest.third_item ? stripItem(rest.third_item, keepGain) : null,
+    extra_items: Array.isArray(rest.extra_items) ? rest.extra_items.map((i: any) => stripItem(i, keepGain)) : null,
   };
 }
+
 
 
 const itemSchema = z.object({
