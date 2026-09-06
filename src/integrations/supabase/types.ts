@@ -749,7 +749,7 @@ export type Database = {
       }
     }
     Enums: {
-      app_role: "admin" | "delivery" | "assistant" | "supplier"
+      app_role: "admin" | "delivery" | "assistant" | "supplier" | "supervisor"
       call_kind: "audio" | "video"
       call_status: "ringing" | "active" | "ended" | "missed" | "declined"
       conversation_type: "direct" | "group"
@@ -892,7 +892,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "delivery", "assistant", "supplier"],
+      app_role: ["admin", "delivery", "assistant", "supplier", "supervisor"],
       call_kind: ["audio", "video"],
       call_status: ["ringing", "active", "ended", "missed", "declined"],
       conversation_type: ["direct", "group"],
