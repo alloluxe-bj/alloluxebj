@@ -411,6 +411,8 @@ export const createSupplierPickup = createServerFn({ method: "POST" })
       third_item: third ? toItemJson(third) : null,
       extra_items: extras.length ? extras.map(toItemJson) : null,
       total_profit: total_amount - total_supplier,
+      comment: (data.comment || "").trim() || null,
+
 
       delivered_at: new Date().toISOString(),
       delivered_by: userId,
