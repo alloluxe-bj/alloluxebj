@@ -18,6 +18,7 @@ export const getMe = createServerFn({ method: "GET" })
       isDelivery: roleList.includes("delivery" as any),
       isAssistant: roleList.includes("assistant" as any),
       isSupplier: roleList.includes("supplier" as any),
+      isSupervisor: roleList.includes("supervisor" as any),
     };
   });
 
@@ -71,7 +72,7 @@ export const decideAgent = createServerFn({ method: "POST" })
     z.object({
       userId: z.string().uuid(),
       decision: z.enum(["approve", "reject"]),
-      role: z.enum(["delivery", "supplier"]).optional().default("delivery"),
+      role: z.enum(["delivery", "supplier", "supervisor"]).optional().default("delivery"),
     }).parse(input),
   )
   .handler(async ({ context, data }) => {

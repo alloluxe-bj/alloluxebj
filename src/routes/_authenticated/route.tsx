@@ -120,6 +120,7 @@ function AuthLayout() {
   const isAdmin = me.isAdmin;
   const isAssistant = me.isAssistant;
   const isSupplier = (me as any).isSupplier;
+  const isSupervisor = (me as any).isSupervisor;
   const navItems = isAdmin
     ? [
         { to: "/dashboard", label: "Tableau", icon: LayoutDashboard },
@@ -141,6 +142,15 @@ function AuthLayout() {
         { to: "/team", label: "Équipe", icon: Trophy },
         { to: "/messages", label: "Msg", icon: MessageCircle },
       ]
+    : isSupervisor
+    ? [
+        // Superviseur : suivi opérationnel uniquement (aucune donnée financière)
+        { to: "/sales", label: "Ventes", icon: ShoppingBag },
+        { to: "/deliveries", label: "Livr.", icon: Truck },
+        { to: "/pickups", label: "Retraits", icon: Store },
+        { to: "/trash", label: "Corb.", icon: Trash2 },
+        { to: "/messages", label: "Msg", icon: MessageCircle },
+      ]
     : isSupplier
     ? [
         { to: "/pickups", label: "Retraits", icon: Store },
@@ -153,6 +163,7 @@ function AuthLayout() {
 
   const roleLabel = isAdmin ? "Administrateur"
     : isAssistant ? "Assistant"
+    : isSupervisor ? "Superviseur"
     : isSupplier ? "Fournisseur"
     : "Livreur";
 
