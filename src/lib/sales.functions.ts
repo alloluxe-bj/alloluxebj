@@ -543,6 +543,8 @@ export const updateSale = createServerFn({ method: "POST" })
       patch.is_unassigned = !data.assigned_to;
     }
     if (data.walk_in !== undefined) patch.walk_in = data.walk_in;
+    if (data.comment !== undefined) patch.comment = (data.comment || "").trim() || null;
+
     const { error } = await supabase.from("sales").update(patch).eq("id", data.id);
     if (error) throw new Error(error.message);
     await logHistory(supabase, userId, {
@@ -559,7 +561,8 @@ export const listSales = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
     const role = await resolveRole(supabase, userId);
-    if (role !== "admin" && role !== "assistant") throw new Error("Non autorisé");
+    if (role !== "admin" && role !== "assistant" && role !== "supervisor") throw new Error("Non autorisé");
+
     const today = new Date().toISOString().slice(0, 10);
     try {
       if (role === "admin") {
@@ -615,13 +618,60 @@ export const cancelSale = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// Réactivation d'une vente annulée (avant purge automatique 24 h).
+// Ne recrée PAS de vente : la ligne existante est remise en circuit.
+export const reactivateSale = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    id: z.string().uuid(),
+    mode: z.enum(["delivery", "pickup"]).optional().default("delivery"),
+  }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const role = await resolveRole(supabase, userId);
+    if (role !== "admin" && role !== "assistant" && role !== "supervisor") {
+      throw new Error("Non autorisé");
+    }
+    const { data: existing, error: readErr } = await supabase.from("sales")
+      .select("id,status,assistant_id,created_by,article,dimension,cancelled_at")
+      .eq("id", data.id).maybeSingle();
+    if (readErr) throw new Error(readErr.message);
+    if (!existing) throw new Error("Vente introuvable.");
+    if (existing.status !== "annule") throw new Error("Cette vente n'est pas annulée.");
+    if (role === "assistant" && existing.assistant_id !== userId && existing.created_by !== userId) {
+      throw new Error("Non autorisé");
+    }
+    const isPickup = data.mode === "pickup";
+    const { error } = await supabase.from("sales").update({
+      status: isPickup ? "ready_for_pickup" : "discussion_delivery",
+      is_pickup: isPickup,
+      cancellation_reason: null,
+      cancelled_at: null,
+      deleted_at: null,
+    }).eq("id", data.id).eq("status", "annule");
+    if (error) throw new Error(error.message);
+    await logHistory(supabase, userId, {
+      entity_type: "sale", entity_id: data.id, action: "reactivated",
+      details: { mode: data.mode },
+    });
+    try {
+      const { sendWebPushToRole } = await import("./push.server");
+      await sendWebPushToRole("admin", {
+        title: "♻️ Vente réactivée",
+        body: `${getArticleLabel(existing.article)} · ${existing.dimension}`,
+        url: "/sales",
+      });
+    } catch { /* noop */ }
+    return { ok: true };
+  });
+
 export const listDeliveries = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
     const role = await resolveRole(supabase, userId);
     let q = supabase.from("sales")
-      .select("id,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,created_at,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name,issue_reason,issue_price_announced,issue_price_client,issue_price_final,issue_reported_at,scheduled_delivery_date,delivery_time")
+      .select("id,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,picked_up_at,created_at,sale_date,comment,items,extra_items,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name,issue_reason,issue_price_announced,issue_price_client,issue_price_final,issue_reported_at,scheduled_delivery_date,delivery_time")
       .in("status", ["en_cours", "discussion_delivery", "in_delivery", "issue_reported", "livre"])
       .eq("is_pickup", false)
       .is("deleted_at", null);
@@ -802,7 +852,14 @@ export const confirmPickup = createServerFn({ method: "POST" })
       throw new Error("Non autorisé");
     }
     const { data: row, error } = await supabase.from("sales")
-      .update({ status: "picked_up", delivered_at: new Date().toISOString(), delivered_by: userId })
+      .update({
+        status: "picked_up",
+        // Horodatage serveur — la date/heure de validation du retrait est indépendante
+        delivered_at: new Date().toISOString(),
+        picked_up_at: new Date().toISOString(),
+        delivered_by: userId,
+      })
+
       .eq("id", data.id).eq("status", "ready_for_pickup")
       .select("article,dimension,assistant_id").maybeSingle();
     if (error) throw new Error(error.message);
@@ -831,9 +888,11 @@ export const listPickups = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
     const roles = await getRoles(supabase, userId);
-    if (!roles.includes("supplier") && !roles.includes("admin")) return [];
+    const allowed = roles.includes("supplier") || roles.includes("admin") || roles.includes("supervisor");
+    if (!allowed) return [];
     const { data, error } = await supabase.from("sales")
-      .select("id,article,dimension,color,tv_model,amount,client_phone,status,created_at,delivered_at,second_item,third_item,created_by_name")
+      .select("id,article,dimension,color,tv_model,amount,client_phone,status,created_at,sale_date,delivered_at,picked_up_at,comment,items,second_item,third_item,extra_items,created_by_name")
+
       .in("status", ["ready_for_pickup", "picked_up"])
       .is("deleted_at", null)
       .order("created_at", { ascending: false }).limit(500);
@@ -870,7 +929,10 @@ export const softDeleteSale = createServerFn({ method: "POST" })
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
-    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    // Admin + Superviseur (droit opérationnel de mise à la corbeille)
+    if (!(await isAdmin(supabase, userId)) && !(await isSupervisor(supabase, userId))) {
+      throw new Error("Non autorisé");
+    }
     const { data: row, error } = await supabase.from("sales")
       .update({ deleted_at: new Date().toISOString() }).eq("id", data.id)
       .select("article,dimension,assistant_id").maybeSingle();
@@ -894,7 +956,9 @@ export const restoreSale = createServerFn({ method: "POST" })
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
-    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    if (!(await isAdmin(supabase, userId)) && !(await isSupervisor(supabase, userId))) {
+      throw new Error("Non autorisé");
+    }
     const { error } = await supabase.from("sales")
       .update({ deleted_at: null }).eq("id", data.id);
     if (error) throw new Error(error.message);
@@ -906,11 +970,12 @@ export const listTrashSales = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    const role = await resolveRole(supabase, userId);
+    if (role !== "admin" && role !== "supervisor") throw new Error("Non autorisé");
     const { data, error } = await supabase.from("sales").select("*")
       .not("deleted_at", "is", null).order("deleted_at", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
-    return data ?? [];
+    return (data ?? []).map((r: any) => sanitizeSaleForRole(r, role));
   });
 
 export const permanentDeleteSale = createServerFn({ method: "POST" })

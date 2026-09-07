@@ -9,6 +9,7 @@ import { getMe } from "@/lib/auth.functions";
 import {
   STATUS_META, fmtMoney, getArticleLabel, waLink, ISSUE_REASON_LABELS, ARTICLES, type SaleStatus,
 } from "@/lib/config";
+import { SaleItems } from "@/components/SaleItems";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -186,13 +187,14 @@ function DeliveriesPage() {
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/15 text-primary">Assigné à moi</span>
                     )}
                   </div>
-                  <div className="mt-2 font-semibold">{getArticleLabel(s.article)} · {s.dimension}</div>
-                  <div className="text-sm text-muted-foreground">Couleur: {s.color}</div>
-                  {s.second_item && (
-                    <div className="text-xs mt-1 pl-2 border-l-2 border-primary/40">
-                      + {getArticleLabel(s.second_item.article)} · {s.second_item.dimension}
-                    </div>
+                  <SaleItems sale={s} />
+                  {s.comment && (
+                    <div className="text-xs mt-2 rounded-lg bg-muted px-2 py-1">💬 {s.comment}</div>
                   )}
+                  <div className="text-[11px] text-muted-foreground mt-1 space-y-0.5">
+                    {s.created_at && <div>Ajoutée le {new Date(s.created_at).toLocaleString("fr-FR")}</div>}
+                    {s.delivered_at && <div>Livrée le {new Date(s.delivered_at).toLocaleString("fr-FR")}</div>}
+                  </div>
                   <div className="text-sm">
                     <a href={waLink(s.client_phone)} target="_blank" rel="noreferrer"
                       className="text-primary font-medium inline-flex items-center gap-1">
