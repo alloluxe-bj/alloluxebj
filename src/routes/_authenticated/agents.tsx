@@ -43,7 +43,7 @@ function LivreurSection() {
   const { data: agents = [] } = useQuery({ queryKey: ["agents"], queryFn: () => listFn() });
 
   const m = useMutation({
-    mutationFn: (vars: { userId: string; decision: "approve" | "reject"; role?: "delivery" | "supplier" }) =>
+    mutationFn: (vars: { userId: string; decision: "approve" | "reject"; role?: "delivery" | "supplier" | "supervisor" }) =>
       decideFn({ data: vars }),
     onSuccess: (_d, vars) => { qc.invalidateQueries(); toast.success(vars.decision === "approve" ? "Approuvé" : "Rejeté"); },
     onError: (e: any) => toast.error(e.message),
@@ -73,6 +73,10 @@ function LivreurSection() {
               <Button size="sm" className="bg-primary hover:bg-primary/90 rounded-xl"
                 onClick={() => m.mutate({ userId: a.id, decision: "approve", role: "supplier" })} disabled={m.isPending}>
                 <Check className="w-4 h-4 mr-1" /> Fournisseur
+              </Button>
+              <Button size="sm" variant="secondary" className="col-span-2 rounded-xl"
+                onClick={() => m.mutate({ userId: a.id, decision: "approve", role: "supervisor" })} disabled={m.isPending}>
+                <Check className="w-4 h-4 mr-1" /> Superviseur
               </Button>
               <Button size="sm" variant="destructive" className="col-span-2 rounded-xl"
                 onClick={() => m.mutate({ userId: a.id, decision: "reject" })} disabled={m.isPending}>
