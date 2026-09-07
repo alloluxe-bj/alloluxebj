@@ -561,7 +561,8 @@ export const listSales = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
     const role = await resolveRole(supabase, userId);
-    if (role !== "admin" && role !== "assistant") throw new Error("Non autorisé");
+    if (role !== "admin" && role !== "assistant" && role !== "supervisor") throw new Error("Non autorisé");
+
     const today = new Date().toISOString().slice(0, 10);
     try {
       if (role === "admin") {
