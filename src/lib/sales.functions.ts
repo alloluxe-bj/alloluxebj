@@ -618,6 +618,53 @@ export const cancelSale = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// Réactivation d'une vente annulée (avant purge automatique 24 h).
+// Ne recrée PAS de vente : la ligne existante est remise en circuit.
+export const reactivateSale = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    id: z.string().uuid(),
+    mode: z.enum(["delivery", "pickup"]).optional().default("delivery"),
+  }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { supabase, userId } = context;
+    const role = await resolveRole(supabase, userId);
+    if (role !== "admin" && role !== "assistant" && role !== "supervisor") {
+      throw new Error("Non autorisé");
+    }
+    const { data: existing, error: readErr } = await supabase.from("sales")
+      .select("id,status,assistant_id,created_by,article,dimension,cancelled_at")
+      .eq("id", data.id).maybeSingle();
+    if (readErr) throw new Error(readErr.message);
+    if (!existing) throw new Error("Vente introuvable.");
+    if (existing.status !== "annule") throw new Error("Cette vente n'est pas annulée.");
+    if (role === "assistant" && existing.assistant_id !== userId && existing.created_by !== userId) {
+      throw new Error("Non autorisé");
+    }
+    const isPickup = data.mode === "pickup";
+    const { error } = await supabase.from("sales").update({
+      status: isPickup ? "ready_for_pickup" : "discussion_delivery",
+      is_pickup: isPickup,
+      cancellation_reason: null,
+      cancelled_at: null,
+      deleted_at: null,
+    }).eq("id", data.id).eq("status", "annule");
+    if (error) throw new Error(error.message);
+    await logHistory(supabase, userId, {
+      entity_type: "sale", entity_id: data.id, action: "reactivated",
+      details: { mode: data.mode },
+    });
+    try {
+      const { sendWebPushToRole } = await import("./push.server");
+      await sendWebPushToRole("admin", {
+        title: "♻️ Vente réactivée",
+        body: `${getArticleLabel(existing.article)} · ${existing.dimension}`,
+        url: "/sales",
+      });
+    } catch { /* noop */ }
+    return { ok: true };
+  });
+
 export const listDeliveries = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
