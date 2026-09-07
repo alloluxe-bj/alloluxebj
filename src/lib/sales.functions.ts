@@ -624,7 +624,7 @@ export const listDeliveries = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const role = await resolveRole(supabase, userId);
     let q = supabase.from("sales")
-      .select("id,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,created_at,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name,issue_reason,issue_price_announced,issue_price_client,issue_price_final,issue_reported_at,scheduled_delivery_date,delivery_time")
+      .select("id,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,picked_up_at,created_at,sale_date,comment,items,extra_items,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name,issue_reason,issue_price_announced,issue_price_client,issue_price_final,issue_reported_at,scheduled_delivery_date,delivery_time")
       .in("status", ["en_cours", "discussion_delivery", "in_delivery", "issue_reported", "livre"])
       .eq("is_pickup", false)
       .is("deleted_at", null);
