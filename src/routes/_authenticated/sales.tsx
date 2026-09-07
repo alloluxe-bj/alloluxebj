@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import {
-  listSales, createSale, updateSale, cancelSale, softDeleteSale,
+  listSales, createSale, updateSale, cancelSale, softDeleteSale, reactivateSale,
   listAvailableLivreurs, generateReceipt, relaunchDelivery,
 } from "@/lib/sales.functions";
 import { listCustomArticles, createCustomArticle } from "@/lib/custom_articles.functions";
@@ -210,6 +210,9 @@ function SalesPage() {
                   {s.cancellation_reason && (
                     <div className="text-xs text-status-cancelled mt-1">Raison: {s.cancellation_reason}</div>
                   )}
+                  {s.comment && (
+                    <div className="text-xs mt-1 rounded-lg bg-muted px-2 py-1">💬 {s.comment}</div>
+                  )}
                 </div>
                 <div className="text-right">
                   <div className="font-bold text-lg">{fmtMoney(Number(s.amount))}</div>
@@ -246,6 +249,9 @@ function SalesPage() {
                 {s.status !== "annule" && s.status !== "livre" && s.status !== "picked_up" && (
                   <CancelButton id={s.id} isAssistant={isAssistant} />
                 )}
+                {s.status === "annule" && (isAdmin || isAssistant) && (
+                  <ReactivateButtons id={s.id} />
+                )}
                 {(isAdmin || isAssistant) && s.status !== "annule" && (
                   <Button variant="outline" size="sm" className="flex-1 rounded-xl"
                     onClick={() => sendReceipt.mutate(s.id)} disabled={sendReceipt.isPending}>
@@ -277,6 +283,28 @@ function SalesPage() {
         <EditSaleDialog sale={editTarget} onClose={() => setEditTarget(null)} />
       )}
     </div>
+  );
+}
+
+function ReactivateButtons({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const fn = useServerFn(reactivateSale);
+  const m = useMutation({
+    mutationFn: (mode: "delivery" | "pickup") => fn({ data: { id, mode } }),
+    onSuccess: () => { qc.invalidateQueries(); toast.success("Vente réactivée"); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  return (
+    <>
+      <Button size="sm" variant="outline" className="flex-1 rounded-xl"
+        onClick={() => m.mutate("delivery")} disabled={m.isPending}>
+        <Truck className="w-4 h-4 mr-1" /> Réactiver (livraison)
+      </Button>
+      <Button size="sm" variant="outline" className="flex-1 rounded-xl"
+        onClick={() => m.mutate("pickup")} disabled={m.isPending}>
+        🏪 Réactiver (retrait)
+      </Button>
+    </>
   );
 }
 
