@@ -524,6 +524,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
   const [walkIn, setWalkIn] = useState(false);
   const [assignedTo, setAssignedTo] = useState("");
   const [beneficiaryId, setBeneficiaryId] = useState<string>(""); // "" = default (self si assistant, aucun si admin)
+  const [comment, setComment] = useState("");
 
   const qc = useQueryClient();
   const fn = useServerFn(createSale);
@@ -598,6 +599,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
         is_pickup: walkIn,
         walk_in: false,
         beneficiary_id: beneficiaryId || null,
+        comment: comment.trim() || null,
       };
       if (rest[0]) data.second_item = toPayload(rest[0]);
       if (rest[1]) data.third_item = toPayload(rest[1]);
@@ -612,6 +614,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
       setItems([emptyItem()]);
       setPhone("+229");
       setDate(""); setTime(""); setAssignedTo(""); setWalkIn(false); setBeneficiaryId("");
+      setComment("");
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -673,6 +676,23 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
                 <b className={totalProfit >= 0 ? "text-profit" : "text-destructive"}>{fmtMoney(totalProfit)}</b>
               </div>
             )}
+            {isAssistant && (
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Votre gain potentiel</span>
+                <b className="text-profit">{fmtMoney(Math.round(Math.max(0, totalProfit) * 0.4))}</b>
+              </div>
+            )}
+            <div className="space-y-1.5 pt-2">
+              <Label>Commentaire (facultatif)</Label>
+              <Textarea
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                maxLength={1000}
+                rows={2}
+                placeholder="Précisions pour le livreur / la boutique…"
+                className="rounded-xl"
+              />
+            </div>
           </div>
 
           {/* 3️⃣ CLIENT */}
