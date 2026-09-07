@@ -543,6 +543,8 @@ export const updateSale = createServerFn({ method: "POST" })
       patch.is_unassigned = !data.assigned_to;
     }
     if (data.walk_in !== undefined) patch.walk_in = data.walk_in;
+    if (data.comment !== undefined) patch.comment = (data.comment || "").trim() || null;
+
     const { error } = await supabase.from("sales").update(patch).eq("id", data.id);
     if (error) throw new Error(error.message);
     await logHistory(supabase, userId, {
