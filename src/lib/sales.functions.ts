@@ -805,7 +805,14 @@ export const confirmPickup = createServerFn({ method: "POST" })
       throw new Error("Non autorisé");
     }
     const { data: row, error } = await supabase.from("sales")
-      .update({ status: "picked_up", delivered_at: new Date().toISOString(), delivered_by: userId })
+      .update({
+        status: "picked_up",
+        // Horodatage serveur — la date/heure de validation du retrait est indépendante
+        delivered_at: new Date().toISOString(),
+        picked_up_at: new Date().toISOString(),
+        delivered_by: userId,
+      })
+
       .eq("id", data.id).eq("status", "ready_for_pickup")
       .select("article,dimension,assistant_id").maybeSingle();
     if (error) throw new Error(error.message);
