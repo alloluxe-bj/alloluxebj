@@ -882,7 +882,10 @@ export const softDeleteSale = createServerFn({ method: "POST" })
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
-    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    // Admin + Superviseur (droit opérationnel de mise à la corbeille)
+    if (!(await isAdmin(supabase, userId)) && !(await isSupervisor(supabase, userId))) {
+      throw new Error("Non autorisé");
+    }
     const { data: row, error } = await supabase.from("sales")
       .update({ deleted_at: new Date().toISOString() }).eq("id", data.id)
       .select("article,dimension,assistant_id").maybeSingle();
@@ -906,7 +909,9 @@ export const restoreSale = createServerFn({ method: "POST" })
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
-    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    if (!(await isAdmin(supabase, userId)) && !(await isSupervisor(supabase, userId))) {
+      throw new Error("Non autorisé");
+    }
     const { error } = await supabase.from("sales")
       .update({ deleted_at: null }).eq("id", data.id);
     if (error) throw new Error(error.message);
@@ -918,11 +923,12 @@ export const listTrashSales = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    if (!(await isAdmin(supabase, userId))) throw new Error("Admin only");
+    const role = await resolveRole(supabase, userId);
+    if (role !== "admin" && role !== "supervisor") throw new Error("Non autorisé");
     const { data, error } = await supabase.from("sales").select("*")
       .not("deleted_at", "is", null).order("deleted_at", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
-    return data ?? [];
+    return (data ?? []).map((r: any) => sanitizeSaleForRole(r, role));
   });
 
 export const permanentDeleteSale = createServerFn({ method: "POST" })
