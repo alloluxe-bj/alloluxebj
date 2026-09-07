@@ -841,9 +841,11 @@ export const listPickups = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
     const roles = await getRoles(supabase, userId);
-    if (!roles.includes("supplier") && !roles.includes("admin")) return [];
+    const allowed = roles.includes("supplier") || roles.includes("admin") || roles.includes("supervisor");
+    if (!allowed) return [];
     const { data, error } = await supabase.from("sales")
-      .select("id,article,dimension,color,tv_model,amount,client_phone,status,created_at,delivered_at,second_item,third_item,created_by_name")
+      .select("id,article,dimension,color,tv_model,amount,client_phone,status,created_at,sale_date,delivered_at,picked_up_at,comment,items,second_item,third_item,extra_items,created_by_name")
+
       .in("status", ["ready_for_pickup", "picked_up"])
       .is("deleted_at", null)
       .order("created_at", { ascending: false }).limit(500);
