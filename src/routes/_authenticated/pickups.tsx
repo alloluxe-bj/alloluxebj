@@ -254,18 +254,18 @@ function SupplierAddedPickups() {
       </Card>
       {isFetching && <p className="text-xs text-center text-muted-foreground">Chargement…</p>}
       {(items as any[]).map((s: any) => (
-        <Card key={s.id} className="p-3 rounded-2xl flex justify-between items-center">
-          <div className="text-sm min-w-0">
-            <div className="font-medium">{getArticleLabel(s.article)} · {s.dimension}</div>
-            {s.color && s.color !== "—" && <div className="text-xs text-muted-foreground">Couleur: {s.color}</div>}
-            {s.second_item && <div className="text-xs text-muted-foreground">+ {getArticleLabel(s.second_item.article)} · {s.second_item.dimension}</div>}
-            {s.third_item && <div className="text-xs text-muted-foreground">+ {getArticleLabel(s.third_item.article)} · {s.third_item.dimension}</div>}
+        <Card key={s.id} className="p-3 rounded-2xl flex justify-between items-start gap-3">
+          <div className="text-sm min-w-0 flex-1">
+            <SaleItems sale={s} />
+            {s.comment && <div className="text-xs mt-1 rounded-lg bg-muted px-2 py-1">💬 {s.comment}</div>}
             <div className="text-[10px] text-muted-foreground mt-1">
-              {new Date(s.created_at).toLocaleString("fr-FR")}
+              Ajouté : {new Date(s.created_at).toLocaleString("fr-FR")}
+              {s.picked_up_at && <> · Retiré : {new Date(s.picked_up_at).toLocaleString("fr-FR")}</>}
             </div>
           </div>
           <div className="text-right font-bold">{fmtMoney(Number(s.amount))}</div>
         </Card>
+
       ))}
       {!isFetching && (items as any[]).length === 0 && (
         <p className="text-center text-muted-foreground py-12 text-sm">Aucun retrait ajouté{date ? ` ce jour-là` : ""}.</p>
