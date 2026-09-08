@@ -621,6 +621,7 @@ export type Database = {
           items: Json | null
           picked_up_at: string | null
           sale_date: string
+          sale_number: string | null
           scheduled_delivery_date: string | null
           second_item: Json | null
           status: Database["public"]["Enums"]["sale_status"]
@@ -665,6 +666,7 @@ export type Database = {
           items?: Json | null
           picked_up_at?: string | null
           sale_date?: string
+          sale_number?: string | null
           scheduled_delivery_date?: string | null
           second_item?: Json | null
           status?: Database["public"]["Enums"]["sale_status"]
@@ -709,6 +711,7 @@ export type Database = {
           items?: Json | null
           picked_up_at?: string | null
           sale_date?: string
+          sale_number?: string | null
           scheduled_delivery_date?: string | null
           second_item?: Json | null
           status?: Database["public"]["Enums"]["sale_status"]
