@@ -50,9 +50,10 @@ function stripItem(it: any, keepGain = false): any {
   return keepGain ? { ...rest, assistant_gain } : rest;
 }
 
-function sanitizeSaleForRole(row: any, role: Role | null): any {
+function sanitizeSaleForRole(row: any, role: Role | null, userId?: string): any {
   if (!row || role === "admin") return row;
-  const keepGain = role === "assistant";
+  // Confidentialité : seul l'assistant BÉNÉFICIAIRE de la vente voit son gain.
+  const keepGain = role === "assistant" && (!userId || row.assistant_id === userId);
   const { supplier_price, assistant_gain, total_profit, ...rest } = row;
   return {
     ...rest,
