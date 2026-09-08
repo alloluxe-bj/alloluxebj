@@ -161,8 +161,8 @@ function PickupsPage() {
                       <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${meta.className}`}>
                         {meta.emoji} {meta.label}
                       </span>
-                      <div className="mt-2 font-semibold">{getArticleLabel(s.article)} · {s.dimension}</div>
-                      {s.color && s.color !== "—" && <div className="text-sm text-muted-foreground">Couleur: {s.color}</div>}
+                      <SaleItems sale={s} />
+                      {s.comment && <div className="text-xs mt-1 rounded-lg bg-muted px-2 py-1">💬 {s.comment}</div>}
                       {s.client_phone && s.client_phone !== "—" && (
                         <div className="text-sm mt-1">
                           <a href={waLink(s.client_phone)} target="_blank" rel="noreferrer"
