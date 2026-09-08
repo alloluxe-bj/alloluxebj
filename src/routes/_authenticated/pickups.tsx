@@ -189,9 +189,13 @@ function PickupsPage() {
               <h3 className="text-sm font-semibold uppercase text-muted-foreground">Récents retirés</h3>
               {done.slice(0, 20).map((s: any) => (
                 <Card key={s.id} className="p-3 rounded-2xl flex justify-between items-center">
-                  <div className="text-sm">
-                    <div className="font-medium">{getArticleLabel(s.article)} · {s.dimension}</div>
+                  <div className="text-sm min-w-0 flex-1">
+                    <SaleItems sale={s} />
                     <div className="text-xs text-muted-foreground">{s.client_phone}</div>
+                    <div className="text-[10px] text-muted-foreground mt-1">
+                      Ajouté : {new Date(s.created_at).toLocaleString("fr-FR")}
+                      {s.picked_up_at && <> · Retiré : {new Date(s.picked_up_at).toLocaleString("fr-FR")}</>}
+                    </div>
                   </div>
                   <div className="text-right">
                     <div className="font-semibold">{fmtMoney(Number(s.amount))}</div>
