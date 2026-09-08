@@ -7,7 +7,7 @@ import {
 } from "@/lib/sales.functions";
 import { getSupplierWeeklyTotal } from "@/lib/export.functions";
 import { getMe } from "@/lib/auth.functions";
-import { ARTICLES, COLORS, fmtMoney, getArticleLabel, STATUS_META, type SaleStatus, waLink } from "@/lib/config";
+import { ARTICLES, COLORS, fmtMoney, STATUS_META, type SaleStatus, waLink } from "@/lib/config";
 import { SaleItems } from "@/components/SaleItems";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
