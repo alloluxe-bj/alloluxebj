@@ -576,10 +576,15 @@ export const listSales = createServerFn({ method: "GET" })
     } catch { /* noop */ }
     let q = supabase.from("sales").select("*").is("deleted_at", null);
     if (role === "assistant") q = q.eq("assistant_id", userId);
-    if (data?.q) q = q.ilike("client_phone", `%${data.q}%`);
+    if (data?.q) {
+      // Recherche tolérante : numéro de client OU numéro de vente / reçu (espaces + casse ignorés)
+      const term = data.q.trim();
+      const compact = term.replace(/\s+/g, "");
+      q = q.or(`client_phone.ilike.%${term}%,sale_number.ilike.%${compact}%`);
+    }
     const { data: rows, error } = await q.order("created_at", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
-    return (rows ?? []).map((r: any) => sanitizeSaleForRole(r, role));
+    return (rows ?? []).map((r: any) => sanitizeSaleForRole(r, role, userId));
   });
 
 export const cancelSale = createServerFn({ method: "POST" })
