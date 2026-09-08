@@ -578,7 +578,7 @@ export const listSales = createServerFn({ method: "GET" })
     if (role === "assistant") q = q.eq("assistant_id", userId);
     if (data?.q) {
       // Recherche tolérante : numéro de client OU numéro de vente / reçu (espaces + casse ignorés)
-      const term = data.q.trim();
+      const term = data.q.trim().replace(/[,()%]/g, "");
       const compact = term.replace(/\s+/g, "");
       q = q.or(`client_phone.ilike.%${term}%,sale_number.ilike.%${compact}%`);
     }
