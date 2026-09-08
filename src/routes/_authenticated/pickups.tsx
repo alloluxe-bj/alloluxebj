@@ -8,6 +8,7 @@ import {
 import { getSupplierWeeklyTotal } from "@/lib/export.functions";
 import { getMe } from "@/lib/auth.functions";
 import { ARTICLES, COLORS, fmtMoney, getArticleLabel, STATUS_META, type SaleStatus, waLink } from "@/lib/config";
+import { SaleItems } from "@/components/SaleItems";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
