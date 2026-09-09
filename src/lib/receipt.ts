@@ -14,6 +14,7 @@ export type ReceiptItem = {
 
 export type ReceiptData = {
   id: string;
+  sale_number?: string | null;
   created_at: string;
   client_phone: string;
   items: ReceiptItem[];
@@ -53,7 +54,7 @@ export function generateReceiptPdf(r: ReceiptData) {
   const date = new Date(r.created_at).toLocaleString("fr-FR");
   doc.setFontSize(10);
   doc.setTextColor(30, 30, 30);
-  doc.text(`Reçu N° ${r.id.slice(0, 8).toUpperCase()}`, 15, 41);
+  doc.text(`N° Vente / Reçu : ${r.sale_number || r.id.slice(0, 8).toUpperCase()}`, 15, 41);
   doc.text(date, pageW - 15, 41, { align: "right" });
   doc.text(`Client: ${r.client_phone}`, 15, 47);
   if (r.walk_in) doc.text("Retrait boutique", pageW - 15, 47, { align: "right" });
