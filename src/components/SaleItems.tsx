@@ -13,13 +13,16 @@ export type SaleItemView = {
 /** Normalise une vente en liste complète d'articles (principal + 2e + 3e + illimités). */
 export function normalizeSaleItems(sale: any): SaleItemView[] {
   if (!sale) return [];
+  // La photo + la quantité de l'article principal sont stockées dans `items`.
+  const mainMeta = sale.items && typeof sale.items === "object" && !Array.isArray(sale.items)
+    ? sale.items : {};
   const main: SaleItemView = {
     article: sale.article,
     dimension: sale.dimension,
-    color: sale.color,
-    color_image: sale.color_image ?? null,
+    color: sale.color && sale.color !== "—" ? sale.color : null,
+    color_image: sale.color_image ?? mainMeta.color_image ?? null,
     tv_model: sale.tv_model,
-    quantity: sale.quantity ?? null,
+    quantity: sale.quantity ?? mainMeta.quantity ?? null,
   };
   const extras = [
     sale.second_item,

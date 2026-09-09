@@ -17,6 +17,7 @@ import {
   type SaleStatus,
 } from "@/lib/config";
 import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
+import { SaleItems } from "@/components/SaleItems";
 
 import { generateReceiptPdf } from "@/lib/receipt";
 
@@ -175,29 +176,14 @@ function SalesPage() {
                         Pour: {s.assistant_name}
                       </span>
                     )}
+                    {s.sale_number && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted font-mono">
+                        N° {s.sale_number}
+                      </span>
+                    )}
                   </div>
 
-                  <div className="mt-2 font-semibold">
-                    {getArticleLabel(s.article)} · {s.dimension}
-                    {s.tv_model && <span className="text-xs ml-1">({s.tv_model})</span>}
-                  </div>
-                  {s.article !== "television" && (
-                    <div className="text-sm text-muted-foreground">Couleur: {s.color}</div>
-                  )}
-                  {s.second_item && (
-                    <div className="text-xs mt-1 pl-2 border-l-2 border-primary/40">
-                      + {getArticleLabel(s.second_item.article)} · {s.second_item.dimension}
-                      {s.second_item.tv_model ? ` (${s.second_item.tv_model})` : ""}
-                      {s.second_item.color ? ` · ${s.second_item.color}` : ""}
-                    </div>
-                  )}
-                  {s.third_item && (
-                    <div className="text-xs mt-1 pl-2 border-l-2 border-primary/40">
-                      + {getArticleLabel(s.third_item.article)} · {s.third_item.dimension}
-                      {s.third_item.tv_model ? ` (${s.third_item.tv_model})` : ""}
-                      {s.third_item.color ? ` · ${s.third_item.color}` : ""}
-                    </div>
-                  )}
+                  <SaleItems sale={s} />
                   <div className="text-sm flex items-center gap-2 mt-1">
                     <a href={waLink(s.client_phone)} target="_blank" rel="noreferrer"
                       className="text-primary font-medium inline-flex items-center gap-1">
@@ -221,6 +207,11 @@ function SalesPage() {
                   )}
                   {isAdmin && isDelivered && (
                     <div className="text-xs text-profit font-medium mt-1">+{fmtMoney(profit)}</div>
+                  )}
+                  {isAssistant && s.assistant_gain != null && Number(s.assistant_gain) > 0 && (
+                    <div className="text-xs text-primary font-medium mt-1">
+                      🎁 Gain {isDelivered ? "" : "potentiel "}: {fmtMoney(Number(s.assistant_gain))}
+                    </div>
                   )}
                 </div>
               </div>
