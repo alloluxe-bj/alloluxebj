@@ -17,6 +17,7 @@ import {
   type SaleStatus,
 } from "@/lib/config";
 import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
+import { SaleItems } from "@/components/SaleItems";
 
 import { generateReceiptPdf } from "@/lib/receipt";
 
