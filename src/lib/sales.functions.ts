@@ -450,7 +450,7 @@ export const listSupplierPickups = createServerFn({ method: "GET" })
     const roles = await getRoles(supabase, userId);
     if (!roles.includes("supplier") && !roles.includes("admin")) return [];
     let q = supabase.from("sales")
-      .select("id,article,dimension,color,tv_model,amount,status,created_at,delivered_at,second_item,third_item,is_pickup,created_by_name")
+      .select("id,sale_number,article,dimension,color,tv_model,amount,status,created_at,delivered_at,second_item,third_item,is_pickup,created_by_name")
       .eq("created_by", userId)
       .is("deleted_at", null);
     if (data?.date) {
@@ -677,7 +677,7 @@ export const listDeliveries = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const role = await resolveRole(supabase, userId);
     let q = supabase.from("sales")
-      .select("id,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,picked_up_at,created_at,sale_date,comment,items,extra_items,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name,issue_reason,issue_price_announced,issue_price_client,issue_price_final,issue_reported_at,scheduled_delivery_date,delivery_time")
+      .select("id,sale_number,article,dimension,color,tv_model,amount,client_phone,status,delivered_at,picked_up_at,created_at,sale_date,comment,items,extra_items,assigned_to,is_unassigned,walk_in,second_item,third_item,created_by_role,created_by_name,issue_reason,issue_price_announced,issue_price_client,issue_price_final,issue_reported_at,scheduled_delivery_date,delivery_time")
       .in("status", ["en_cours", "discussion_delivery", "in_delivery", "issue_reported", "livre"])
       .eq("is_pickup", false)
       .is("deleted_at", null);
@@ -686,7 +686,7 @@ export const listDeliveries = createServerFn({ method: "GET" })
     }
     const { data, error } = await q.order("created_at", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
-    return (data ?? []).map((r: any) => sanitizeSaleForRole(r, role));
+    return (data ?? []).map((r: any) => sanitizeSaleForRole(r, role, userId));
   });
 
 export const confirmDelivery = createServerFn({ method: "POST" })
@@ -897,7 +897,7 @@ export const listPickups = createServerFn({ method: "GET" })
     const allowed = roles.includes("supplier") || roles.includes("admin") || roles.includes("supervisor");
     if (!allowed) return [];
     const { data, error } = await supabase.from("sales")
-      .select("id,article,dimension,color,tv_model,amount,client_phone,status,created_at,sale_date,delivered_at,picked_up_at,comment,items,second_item,third_item,extra_items,created_by_name")
+      .select("id,sale_number,article,dimension,color,tv_model,amount,client_phone,status,created_at,sale_date,delivered_at,picked_up_at,comment,items,second_item,third_item,extra_items,created_by_name")
 
       .in("status", ["ready_for_pickup", "picked_up"])
       .is("deleted_at", null)
@@ -981,7 +981,7 @@ export const listTrashSales = createServerFn({ method: "GET" })
     const { data, error } = await supabase.from("sales").select("*")
       .not("deleted_at", "is", null).order("deleted_at", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
-    return (data ?? []).map((r: any) => sanitizeSaleForRole(r, role));
+    return (data ?? []).map((r: any) => sanitizeSaleForRole(r, role, userId));
   });
 
 export const permanentDeleteSale = createServerFn({ method: "POST" })
@@ -1008,7 +1008,7 @@ export const generateReceipt = createServerFn({ method: "POST" })
     if (role !== "admin" && role !== "assistant") throw new Error("Non autorisé");
     const { data: s, error } = await supabase.from("sales").select("*").eq("id", data.id).maybeSingle();
     if (error || !s) throw new Error("Vente introuvable");
-    const sanitized = sanitizeSaleForRole(s, role);
+    const sanitized = sanitizeSaleForRole(s, role, userId);
     const items: any[] = [];
     const mainAmt = Number(s.amount)
       - Number(sanitized.second_item?.amount ?? 0)
@@ -1037,8 +1037,16 @@ export const generateReceipt = createServerFn({ method: "POST" })
       quantity: sanitized.third_item.quantity ?? 1,
       amount: Number(sanitized.third_item.amount),
     });
+    for (const ex of (Array.isArray(sanitized.extra_items) ? sanitized.extra_items : [])) {
+      items.push({
+        article: ex.article, dimension: ex.dimension, color: ex.color,
+        tv_model: ex.tv_model, quantity: ex.quantity ?? 1,
+        amount: Number(ex.amount),
+      });
+    }
     return {
       id: s.id,
+      sale_number: s.sale_number ?? null,
       created_at: s.created_at,
       client_phone: s.client_phone,
       items,
