@@ -207,6 +207,11 @@ function SalesPage() {
                   {isAdmin && isDelivered && (
                     <div className="text-xs text-profit font-medium mt-1">+{fmtMoney(profit)}</div>
                   )}
+                  {isAssistant && s.assistant_gain != null && Number(s.assistant_gain) > 0 && (
+                    <div className="text-xs text-primary font-medium mt-1">
+                      🎁 Gain {isDelivered ? "" : "potentiel "}: {fmtMoney(Number(s.assistant_gain))}
+                    </div>
+                  )}
                 </div>
               </div>
               {s.status === "issue_reported" && (
