@@ -1,0 +1,2 @@
+ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS sale_id uuid REFERENCES public.sales(id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX IF NOT EXISTS conversations_sale_id_unique ON public.conversations (sale_id) WHERE sale_id IS NOT NULL;
