@@ -214,6 +214,7 @@ export type Database = {
           created_by: string | null
           id: string
           last_message_at: string
+          sale_id: string | null
           title: string | null
           type: Database["public"]["Enums"]["conversation_type"]
         }
@@ -222,6 +223,7 @@ export type Database = {
           created_by?: string | null
           id?: string
           last_message_at?: string
+          sale_id?: string | null
           title?: string | null
           type?: Database["public"]["Enums"]["conversation_type"]
         }
@@ -230,10 +232,19 @@ export type Database = {
           created_by?: string | null
           id?: string
           last_message_at?: string
+          sale_id?: string | null
           title?: string | null
           type?: Database["public"]["Enums"]["conversation_type"]
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "conversations_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "sales"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       custom_articles: {
         Row: {
