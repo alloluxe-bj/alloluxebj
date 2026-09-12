@@ -6,7 +6,9 @@ export type ArticleConfig = {
   dimensions: { label: string; supplierPrice: number }[];
   noColor?: boolean;
   /** Article vendu à l'unité (quantité obligatoire, pas de dimension) */
-  unit?: { label: string; minPrice: number; buyPrice: number };
+  unit?: { label: string; minPrice: number; maxPrice?: number; buyPrice: number };
+  /** Liste de couleurs spécifique à cet article (sinon COLORS par défaut) */
+  colors?: string[];
 };
 
 
@@ -94,7 +96,19 @@ export const ARTICLES: Record<string, ArticleConfig> = {
     dimensions: [],
     unit: { label: "paire", minPrice: 1500, buyPrice: 1000 },
   },
+  canape: {
+    label: "Canapé",
+    dimensions: [],
+    unit: { label: "canapé", minPrice: 140000, maxPrice: 160000, buyPrice: 120000 },
+    colors: [
+      "Noir", "Blanc", "Gris", "Gris clair", "Gris foncé", "Beige", "Marron",
+      "Chocolat", "Crème", "Ivoire", "Rouge", "Bordeaux", "Rose", "Bleu",
+      "Bleu nuit", "Bleu roi", "Vert", "Vert olive", "Vert bouteille", "Jaune",
+      "Orange", "Violet", "Terracotta", "Camel", "Taupe", "Multicolore", "Autre",
+    ],
+  },
   autre: {
+
 
     label: "Article Autre (catalogue personnalisé)",
     dimensions: [],
@@ -156,6 +170,11 @@ export function getArticleLabel(key: string): string {
   return ARTICLES[key]?.label ?? key;
 }
 
+/** Couleurs proposées pour un article (liste dédiée si définie). */
+export function getColorOptions(articleKey: string): string[] | null {
+  return ARTICLES[articleKey]?.colors ?? null;
+}
+
 // ============================================================
 // PRICE LIMITS (V5) — borne min/max obligatoire par article/dimension
 // ============================================================
@@ -215,7 +234,10 @@ export function getPriceLimits(
   const unit = getUnitConfig(article);
   if (unit) {
     const q = Math.max(1, Number(quantity ?? 1));
-    return { min: unit.minPrice * q, max: Number.MAX_SAFE_INTEGER };
+    return {
+      min: unit.minPrice * q,
+      max: unit.maxPrice ? unit.maxPrice * q : Number.MAX_SAFE_INTEGER,
+    };
   }
   return PRICE_LIMITS[article]?.[dimension] ?? null;
 }

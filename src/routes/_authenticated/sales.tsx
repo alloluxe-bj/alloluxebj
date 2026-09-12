@@ -349,6 +349,7 @@ function ItemForm({
   const isTv = item.article === "television";
   const isCustom = item.article === "autre";
   const unit = getUnitConfig(item.article);
+  const articleColors = getColorOptions(item.article);
   const dims = item.article && !isCustom && !unit ? ARTICLES[item.article]?.dimensions ?? [] : [];
   const tvModels = isTv ? getTvModelOptions(item.dimension) : [];
   const amt = Number(item.amount) || 0;
@@ -425,7 +426,14 @@ function ItemForm({
       {!isTv && item.article && (
         <div className="space-y-1.5">
           <Label>Couleur <span className="text-destructive">*</span></Label>
-          {unit || isCustom ? (
+          {articleColors ? (
+            <Select value={item.color} onValueChange={(v) => onChange({ ...item, color: v })}>
+              <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
+              <SelectContent>
+                {articleColors.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          ) : unit || isCustom ? (
             <Input placeholder="Ex : Beige, Bordeaux…" maxLength={80}
               value={item.color} onChange={(e) => onChange({ ...item, color: e.target.value })} />
           ) : (

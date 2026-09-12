@@ -117,8 +117,8 @@ export const listSaleChatMeta = createServerFn({ method: "POST" })
       (supabaseAdmin as any).from("user_roles").select("user_id").eq("role", "delivery"),
     ]);
 
-    const statusBySale = new Map((sales ?? []).map((s: any) => [s.id, s.status]));
-    const lastReadByConv = new Map((parts ?? []).map((p: any) => [p.conversation_id, p.last_read_at]));
+    const statusBySale = new Map<string, string>((sales ?? []).map((s: any) => [s.id, s.status]));
+    const lastReadByConv = new Map<string, string | null>((parts ?? []).map((p: any) => [p.conversation_id, p.last_read_at ?? null]));
     const deliveryIds = new Set((deliveryRoles ?? []).map((r: any) => r.user_id));
 
     return convs.map((c: any) => {
