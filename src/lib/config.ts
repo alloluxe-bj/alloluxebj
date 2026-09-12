@@ -96,7 +96,19 @@ export const ARTICLES: Record<string, ArticleConfig> = {
     dimensions: [],
     unit: { label: "paire", minPrice: 1500, buyPrice: 1000 },
   },
+  canape: {
+    label: "Canapé",
+    dimensions: [],
+    unit: { label: "canapé", minPrice: 140000, maxPrice: 160000, buyPrice: 120000 },
+    colors: [
+      "Noir", "Blanc", "Gris", "Gris clair", "Gris foncé", "Beige", "Marron",
+      "Chocolat", "Crème", "Ivoire", "Rouge", "Bordeaux", "Rose", "Bleu",
+      "Bleu nuit", "Bleu roi", "Vert", "Vert olive", "Vert bouteille", "Jaune",
+      "Orange", "Violet", "Terracotta", "Camel", "Taupe", "Multicolore", "Autre",
+    ],
+  },
   autre: {
+
 
     label: "Article Autre (catalogue personnalisé)",
     dimensions: [],
