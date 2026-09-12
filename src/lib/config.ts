@@ -6,7 +6,9 @@ export type ArticleConfig = {
   dimensions: { label: string; supplierPrice: number }[];
   noColor?: boolean;
   /** Article vendu à l'unité (quantité obligatoire, pas de dimension) */
-  unit?: { label: string; minPrice: number; buyPrice: number };
+  unit?: { label: string; minPrice: number; maxPrice?: number; buyPrice: number };
+  /** Liste de couleurs spécifique à cet article (sinon COLORS par défaut) */
+  colors?: string[];
 };
 
 
