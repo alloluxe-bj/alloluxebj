@@ -170,6 +170,11 @@ export function getArticleLabel(key: string): string {
   return ARTICLES[key]?.label ?? key;
 }
 
+/** Couleurs proposées pour un article (liste dédiée si définie). */
+export function getColorOptions(articleKey: string): string[] | null {
+  return ARTICLES[articleKey]?.colors ?? null;
+}
+
 // ============================================================
 // PRICE LIMITS (V5) — borne min/max obligatoire par article/dimension
 // ============================================================
@@ -229,7 +234,10 @@ export function getPriceLimits(
   const unit = getUnitConfig(article);
   if (unit) {
     const q = Math.max(1, Number(quantity ?? 1));
-    return { min: unit.minPrice * q, max: Number.MAX_SAFE_INTEGER };
+    return {
+      min: unit.minPrice * q,
+      max: unit.maxPrice ? unit.maxPrice * q : Number.MAX_SAFE_INTEGER,
+    };
   }
   return PRICE_LIMITS[article]?.[dimension] ?? null;
 }
