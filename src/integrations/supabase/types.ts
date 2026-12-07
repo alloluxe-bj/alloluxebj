@@ -29,6 +29,7 @@ export type Database = {
           week_end: string
           week_start: string
         }
+        ComputedFields: never
         Insert: {
           assistant_id: string
           created_at?: string
@@ -68,6 +69,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           call_id: string
           created_at?: string
@@ -100,15 +102,16 @@ export type Database = {
           created_at: string
           from_user: string
           id: string
-          payload: Json
+          payload: NonNullable<Json>
           to_user: string
         }
+        ComputedFields: never
         Insert: {
           call_id: string
           created_at?: string
           from_user: string
           id?: string
-          payload: Json
+          payload: NonNullable<Json>
           to_user: string
         }
         Update: {
@@ -116,7 +119,7 @@ export type Database = {
           created_at?: string
           from_user?: string
           id?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           to_user?: string
         }
         Relationships: [
@@ -142,6 +145,7 @@ export type Database = {
           started_at: string | null
           status: Database["public"]["Enums"]["call_status"]
         }
+        ComputedFields: never
         Insert: {
           callee_id?: string | null
           caller_id: string
@@ -184,6 +188,7 @@ export type Database = {
           last_read_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           conversation_id: string
           hidden_at?: string | null
@@ -218,6 +223,7 @@ export type Database = {
           title: string | null
           type: Database["public"]["Enums"]["conversation_type"]
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -257,6 +263,7 @@ export type Database = {
           quantity: number | null
           supplier_price: number
         }
+        ComputedFields: never
         Insert: {
           category?: string | null
           created_at?: string
@@ -291,6 +298,7 @@ export type Database = {
           note: string | null
           title: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -328,6 +336,7 @@ export type Database = {
           status: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           confirmed_at?: string | null
@@ -364,6 +373,7 @@ export type Database = {
           id: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           created_at?: string
@@ -393,6 +403,7 @@ export type Database = {
           read_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           conversation_id: string
           created_at?: string
@@ -445,6 +456,7 @@ export type Database = {
           voice_duration_ms: number | null
           voice_url: string | null
         }
+        ComputedFields: never
         Insert: {
           call_id?: string | null
           content?: string | null
@@ -509,6 +521,7 @@ export type Database = {
           note: string | null
           title: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -542,6 +555,7 @@ export type Database = {
           last_seen_at: string | null
           status: Database["public"]["Enums"]["profile_status"]
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -575,6 +589,7 @@ export type Database = {
           user_agent: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           auth: string
           created_at?: string
@@ -643,6 +658,7 @@ export type Database = {
           walk_in: boolean
           week_number: number
         }
+        ComputedFields: never
         Insert: {
           amount: number
           article: string
@@ -741,6 +757,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -758,7 +775,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      auto_progress_scheduled_sales: { Args: never; Returns: number }
+      auto_progress_scheduled_sales: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -770,7 +790,10 @@ export type Database = {
         Args: { _conv: string; _user: string }
         Returns: boolean
       }
-      purge_cancelled_sales: { Args: never; Returns: number }
+      purge_cancelled_sales: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
     }
     Enums: {
       app_role: "admin" | "delivery" | "assistant" | "supplier" | "supervisor"
