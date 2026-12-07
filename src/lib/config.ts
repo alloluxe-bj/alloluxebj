@@ -52,6 +52,7 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: '32"', supplierPrice: 0 },
       { label: '45"', supplierPrice: 0 },
       { label: '50"', supplierPrice: 0 },
+      { label: '70"', supplierPrice: 0 },
     ],
   },
   complet: {
@@ -96,6 +97,20 @@ export const ARTICLES: Record<string, ArticleConfig> = {
     dimensions: [],
     unit: { label: "paire", minPrice: 1500, buyPrice: 1000 },
   },
+  ventilateur: {
+    label: "Ventilateur",
+    noColor: true,
+    // Prix d'achat à définir (0 = vente bloquée tant que non renseigné)
+    dimensions: [{ label: 'Neon 16"', supplierPrice: 0 }],
+  },
+  woofer: {
+    label: "Woofer",
+    noColor: true,
+    dimensions: [
+      { label: "DJACK 3.1", supplierPrice: 0 },
+      { label: "AILIPU 3.1 AC/DC", supplierPrice: 0 },
+    ],
+  },
   canape: {
     label: "Canapé",
     dimensions: [],
@@ -129,6 +144,7 @@ export const COLORS = [
 export function getTvModelOptions(dimension: string): string[] {
   if (dimension === '50"') return ["SMART"];
   if (dimension === '32"' || dimension === '45"') return ["LED", "SMART"];
+  if (dimension === '70"') return ["SMART"];
   return [];
 }
 
@@ -221,12 +237,47 @@ const TV_PRICES: Record<string, Record<string, number>> = {
   '50"': { SMART: 95000 },
 };
 
+// ============================================================
+// PROMO DES FÊTES — prix promo fixes, actifs uniquement quand
+// l'admin active la promo depuis le dashboard.
+// Clé : "article|dimension|modèleTV"
+// ============================================================
+export const HOLIDAY_PROMO_PRICES: Record<string, number> = {
+  'ventilateur|Neon 16"|': 23900,
+  "woofer|DJACK 3.1|": 23900,
+  "woofer|AILIPU 3.1 AC/DC|": 42900,
+  'television|32"|LED': 53900,
+  'television|32"|SMART': 68900,
+  'television|45"|LED': 79900,
+  'television|45"|SMART': 89900,
+  'television|50"|SMART': 102900,
+  'television|70"|SMART': 149900,
+};
+
+export function getPromoPrice(article: string, dimension: string, tvModel?: string | null): number | null {
+  const key = `${article}|${dimension}|${article === "television" ? (tvModel || "") : ""}`;
+  return HOLIDAY_PROMO_PRICES[key] ?? null;
+}
+
+/** "on" = promo active, "off" = prix normaux, "any" = l'un ou l'autre (modification d'une vente existante). */
+export type PromoMode = "on" | "off" | "any";
+
 export function getPriceLimits(
   article: string,
   dimension: string,
   tvModel?: string | null,
   quantity?: number | null,
+  promo: PromoMode = "off",
 ): PriceRange | null {
+  if (promo !== "off") {
+    const p = getPromoPrice(article, dimension, tvModel);
+    if (p != null) {
+      if (promo === "on") return { min: p, max: p };
+      const normal = getPriceLimits(article, dimension, tvModel, quantity, "off");
+      if (!normal) return { min: p, max: p };
+      return { min: Math.min(p, normal.min), max: Math.max(p, normal.max) };
+    }
+  }
   if (article === "television") {
     const p = TV_PRICES[dimension]?.[tvModel || ""];
     return p ? { min: p, max: p } : null;

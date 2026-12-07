@@ -19,6 +19,8 @@ import {
 } from "@/lib/config";
 import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
 import { SaleItems } from "@/components/SaleItems";
+import { SaleChatDialog } from "@/components/SaleChatDialog";
+import { useSaleChatMeta, SaleChatButton, SaleChatAlert, isInteractiveTarget } from "@/components/SaleChatIndicator";
 
 import { generateReceiptPdf } from "@/lib/receipt";
 
@@ -71,6 +73,7 @@ function SalesPage() {
   const [articleFilter, setArticleFilter] = useState<string>("all");
   const [colorFilter, setColorFilter] = useState<string>("all");
   const [editTarget, setEditTarget] = useState<any | null>(null);
+  const [chatSale, setChatSale] = useState<{ id: string; number?: string | null } | null>(null);
 
   const filtered = useMemo(() => sales.filter((s: any) =>
     (statusFilter === "all" || s.status === statusFilter) &&
@@ -103,6 +106,8 @@ function SalesPage() {
 
   const isAssistant = !!me?.isAssistant;
   const isAdmin = !!me?.isAdmin;
+  const canChat = isAdmin || isAssistant || !!(me as any)?.isSupervisor;
+  const chatMeta = useSaleChatMeta(filtered.map((s: any) => s.id), canChat);
 
   return (
     <div className="space-y-5">
@@ -157,7 +162,8 @@ function SalesPage() {
             ? Number(s.amount) - Number(s.supplier_price) - Number(s.assistant_gain || 0)
             : 0;
           return (
-            <Card key={s.id} className="p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow">
+            <Card key={s.id} className="p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow cursor-pointer"
+              onClick={(e) => { if (canChat && !isInteractiveTarget(e)) setChatSale({ id: s.id, number: s.sale_number }); }}>
               <div className="flex justify-between items-start gap-3">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -182,6 +188,7 @@ function SalesPage() {
                         N° {s.sale_number}
                       </span>
                     )}
+                    {canChat && <SaleChatAlert meta={chatMeta.get(s.id)} />}
                   </div>
 
                   <SaleItems sale={s} />
@@ -232,6 +239,10 @@ function SalesPage() {
                 </div>
               )}
               <div className="flex gap-2 mt-3 flex-wrap">
+                {canChat && (
+                  <SaleChatButton meta={chatMeta.get(s.id)}
+                    onOpen={() => setChatSale({ id: s.id, number: s.sale_number })} />
+                )}
                 {s.status === "issue_reported" && (isAdmin || isAssistant) && (
                   <Button size="sm" className="flex-1 bg-primary hover:bg-primary/90 rounded-xl"
                     onClick={() => relaunch.mutate(s.id)} disabled={relaunch.isPending}>
@@ -273,6 +284,10 @@ function SalesPage() {
 
       {editTarget && (
         <EditSaleDialog sale={editTarget} onClose={() => setEditTarget(null)} />
+      )}
+      {chatSale && (
+        <SaleChatDialog saleId={chatSale.id} saleNumber={chatSale.number} open
+          onOpenChange={(v) => { if (!v) setChatSale(null); }} />
       )}
     </div>
   );
@@ -382,7 +397,9 @@ function ItemForm({
             value={item.quantity || ""}
             onChange={(e) => onChange({ ...item, quantity: e.target.value })} />
           <p className="text-[11px] text-muted-foreground">
-            Prix minimum : {formatAmount(unit.minPrice)} FCFA / {unit.label}
+            {unit.maxPrice
+              ? `Prix autorisé : ${formatAmount(unit.minPrice)} – ${formatAmount(unit.maxPrice)} FCFA / ${unit.label}`
+              : `Prix minimum : ${formatAmount(unit.minPrice)} FCFA / ${unit.label}`}
             {isAdmin ? ` · Achat : ${formatAmount(unit.buyPrice)} FCFA / ${unit.label}` : ""}
           </p>
         </div>

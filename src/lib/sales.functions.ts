@@ -170,6 +170,12 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
             `minimum ${formatAmount(limits.min)} FCFA.`,
           );
         }
+        if (unit.maxPrice && input.amount > limits.max) {
+          throw new Error(
+            `Montant trop élevé pour ${getArticleLabel(article)} (${quantity} ${unit.label}) — ` +
+            `maximum ${formatAmount(limits.max)} FCFA.`,
+          );
+        }
       } else if (input.amount < limits.min || input.amount > limits.max) {
         throw new Error(
           `Montant invalide pour ${getArticleLabel(article)} ${dimension}` +

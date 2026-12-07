@@ -10,6 +10,8 @@ import {
   STATUS_META, fmtMoney, getArticleLabel, waLink, ISSUE_REASON_LABELS, ARTICLES, type SaleStatus,
 } from "@/lib/config";
 import { SaleItems } from "@/components/SaleItems";
+import { SaleChatDialog } from "@/components/SaleChatDialog";
+import { useSaleChatMeta, SaleChatButton, SaleChatAlert, isInteractiveTarget } from "@/components/SaleChatIndicator";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +38,7 @@ function DeliveriesPage() {
   });
   const [tab, setTab] = useState<"en_cours" | "livre">("en_cours");
   const [issueFor, setIssueFor] = useState<string | null>(null);
+  const [chatSale, setChatSale] = useState<{ id: string; number?: string | null } | null>(null);
   const reportFn = useServerFn(reportDeliveryIssue);
 
   // Filters
@@ -88,6 +91,7 @@ function DeliveriesPage() {
     if (tab !== "en_cours") return base;
     return [...base].sort((a, b) => proximityKey(a) - proximityKey(b));
   }, [items, tab, isDelivery, myId, fDate, fNumber, fArticle]);
+  const chatMeta = useSaleChatMeta(filtered.map((s: any) => s.id));
 
   const m = useMutation({
     mutationFn: (id: string) => confirm({ data: { id } }),
@@ -171,7 +175,8 @@ function DeliveriesPage() {
           const isMine = s.assigned_to === myId;
           const canAct = inProgressStatuses.includes(s.status) && s.status !== "issue_reported";
           return (
-            <Card key={s.id} className="p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow">
+            <Card key={s.id} className="p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow cursor-pointer"
+              onClick={(e) => { if (!isInteractiveTarget(e)) setChatSale({ id: s.id, number: s.sale_number }); }}>
               <div className="flex items-start justify-between gap-3">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -185,6 +190,10 @@ function DeliveriesPage() {
                     )}
                     {isMine && !s.is_unassigned && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/15 text-primary">Assigné à moi</span>
+                    )}
+                    {!isDelivery && <SaleChatAlert meta={chatMeta.get(s.id)} />}
+                    {s.sale_number && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted font-mono">N° {s.sale_number}</span>
                     )}
                   </div>
                   <SaleItems sale={s} />
@@ -224,6 +233,10 @@ function DeliveriesPage() {
                   )}
                 </div>
                 <div className="text-right font-bold text-lg">{fmtMoney(Number(s.amount))}</div>
+              </div>
+              <div className="mt-3">
+                <SaleChatButton meta={chatMeta.get(s.id)}
+                  onOpen={() => setChatSale({ id: s.id, number: s.sale_number })} />
               </div>
 
               {canAct && s.is_unassigned && (
@@ -267,6 +280,10 @@ function DeliveriesPage() {
         {filtered.length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune livraison.</p>}
       </div>
 
+      {chatSale && (
+        <SaleChatDialog saleId={chatSale.id} saleNumber={chatSale.number} open
+          onOpenChange={(v) => { if (!v) setChatSale(null); }} />
+      )}
       <IssueReportDialog
         open={!!issueFor}
         onOpenChange={(v) => !v && setIssueFor(null)}
