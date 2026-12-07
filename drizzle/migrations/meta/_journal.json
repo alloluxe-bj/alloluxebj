@@ -8,6 +8,13 @@
       "when": 1796681555943,
       "tag": "0000_app_settings_promo",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796684053448,
+      "tag": "0001_secure_sale_conversation_access",
+      "breakpoints": true
     }
   ]
 }

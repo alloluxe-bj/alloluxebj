@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button";
+import type { MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { MessagesSquare } from "lucide-react";
@@ -24,7 +26,7 @@ export function useSaleChatMeta(saleIds: string[], enabled = true) {
 export function SaleChatButton({ meta, onOpen }: { meta?: SaleChatMeta; onOpen: () => void }) {
   const unread = meta?.unread ?? 0;
   return (
-    <button
+    <Button
       type="button"
       onClick={(e) => { e.stopPropagation(); onOpen(); }}
       className="relative inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-xl border bg-card hover:bg-secondary transition-colors"
@@ -36,7 +38,7 @@ export function SaleChatButton({ meta, onOpen }: { meta?: SaleChatMeta; onOpen: 
           🔴 {unread} non lu{unread > 1 ? "s" : ""}
         </span>
       )}
-    </button>
+    </Button>
   );
 }
 
@@ -51,7 +53,7 @@ export function SaleChatAlert({ meta }: { meta?: SaleChatMeta }) {
 }
 
 /** Ignore les clics venant d'éléments interactifs de la carte. */
-export function isInteractiveTarget(e: React.MouseEvent): boolean {
+export function isInteractiveTarget(e: MouseEvent): boolean {
   const t = e.target as HTMLElement;
   return !!t.closest("button,a,input,select,textarea,[role=combobox],[role=dialog],[data-no-chat]");
 }

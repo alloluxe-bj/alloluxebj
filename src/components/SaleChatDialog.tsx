@@ -47,7 +47,7 @@ export function SaleChatDialog({
 
   const { data: msgs = [] } = useQuery({
     queryKey: ["messages", convId],
-    queryFn: () => listFn({ data: { conversationId: convId!, limit: 100 } }),
+    queryFn: () => listFn({ data: { conversationId: convId ?? "", limit: 100 } }),
     enabled: open && !!convId,
     refetchInterval: open ? 8000 : false,
   });
@@ -88,7 +88,7 @@ export function SaleChatDialog({
 
   const sendText = useMutation({
     mutationFn: (value: string) =>
-      sendFn({ data: { conversationId: convId!, kind: "text", content: value } }),
+      sendFn({ data: { conversationId: convId ?? "", kind: "text", content: value } }),
     onMutate: async (value: string) => {
       const key = ["messages", convId];
       await qc.cancelQueries({ queryKey: key });
@@ -96,7 +96,7 @@ export function SaleChatDialog({
       qc.setQueryData(key, [...prev, {
         id: `tmp-${Date.now()}`, conversation_id: convId, sender_id: me?.userId,
         kind: "text", content: value, created_at: new Date().toISOString(),
-        status: "sent", _optimistic: true,
+        status: "sending", _optimistic: true,
       }]);
       return { prev };
     },
@@ -123,9 +123,10 @@ export function SaleChatDialog({
   const sendVoice = useMutation({
     mutationFn: async (v: { blob: Blob; durationMs: number }) => {
       const { path, signedUrl } = await voiceUrlFn({ data: { filename: "note.webm" } });
-      await fetch(signedUrl, { method: "PUT", headers: { "Content-Type": "audio/webm" }, body: v.blob });
+      const uploaded = await fetch(signedUrl, { method: "PUT", headers: { "Content-Type": v.blob.type || "audio/webm" }, body: v.blob });
+      if (!uploaded.ok) throw new Error("Échec de l’envoi vocal.");
       return sendFn({ data: {
-        conversationId: convId!, kind: "voice",
+        conversationId: convId ?? "", kind: "voice",
         voice_path: path, voice_duration_ms: v.durationMs,
       } });
     },

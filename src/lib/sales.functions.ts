@@ -3,7 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
   ARTICLES, getSupplierPrice, isoWeekNumber,
-  getPriceLimits, formatAmount, getArticleLabel, getUnitConfig,
+  getPriceLimits, formatAmount, getArticleLabel, getUnitConfig, type PromoMode,
 } from "./config";
 
 
@@ -111,8 +111,14 @@ const supplierPickupInput = z.object({
 
 
 
+async function readPromoMode(supabase: any): Promise<PromoMode> {
+  const { data, error } = await supabase.from("app_settings").select("value").eq("key", "holiday_promo").maybeSingle();
+  if (error) throw new Error("Impossible de vérifier les prix promo.");
+  return data?.value?.active === true ? "on" : "off";
+}
+
 // Resolve item: validates article + dimension + color and computes prices.
-function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
+function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, promo: PromoMode = "off") {
   const { article } = input;
   let dimension = input.dimension || "";
   let supplier_price = 0;
@@ -125,8 +131,8 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
     tv_model = (input.tv_model || "").trim();
     if (!tv_model) throw new Error("Modèle TV requis.");
     if (!["LED", "SMART"].includes(tv_model)) throw new Error("Modèle TV invalide.");
-    if (!['32"', '45"', '50"'].includes(dimension)) throw new Error("Dimension TV invalide.");
-    if (dimension === '50"' && tv_model === "LED") throw new Error("La 50\" est uniquement disponible en SMART.");
+    if (!['32"', '45"', '50"', '70"'].includes(dimension)) throw new Error("Dimension TV invalide.");
+    if (['50"', '70"'].includes(dimension) && tv_model === "LED") throw new Error("La 50\" est uniquement disponible en SMART.");
     supplier_price = getTvSupplierPriceServer(dimension, tv_model);
     if (!supplier_price) throw new Error("Combinaison TV invalide.");
   } else if (article === "autre") {
@@ -152,7 +158,7 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
   // Couleur : obligatoire (texte OU image) pour tous les articles sauf TV.
   let color: string | null = null;
   const color_image = (input.color_image || "").trim() || null;
-  if (article !== "television") {
+  if (!ARTICLES[article]?.noColor) {
     color = (input.color || "").trim() || null;
     if (!color && !color_image) {
       throw new Error("Couleur obligatoire : indiquez un nom de couleur ou ajoutez une photo.");
@@ -161,7 +167,7 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean) {
 
   // V5 — price limits validation (skip for "autre" / catalogue libre)
   if (article !== "autre") {
-    const limits = getPriceLimits(article, dimension, tv_model, quantity);
+    const limits = getPriceLimits(article, dimension, tv_model, quantity, promo);
     if (limits) {
       if (unit) {
         if (input.amount < limits.min) {
@@ -231,11 +237,12 @@ export const createSale = createServerFn({ method: "POST" })
     const assistant = await isAssistant(supabase, userId);
     if (!admin && !assistant) throw new Error("Vous n'êtes pas autorisé à créer des ventes.");
 
+    const promo = await readPromoMode(supabase);
     // V6 — toujours calculer le gain potentiel, on l'appliquera si un bénéficiaire existe
-    const main = resolveItem(data, true);
-    const second = data.second_item ? resolveItem(data.second_item, true) : null;
-    const third = data.third_item ? resolveItem(data.third_item, true) : null;
-    const extras = (data.extra_items ?? []).map((it) => resolveItem(it, true));
+    const main = resolveItem(data, true, promo);
+    const second = data.second_item ? resolveItem(data.second_item, true, promo) : null;
+    const third = data.third_item ? resolveItem(data.third_item, true, promo) : null;
+    const extras = (data.extra_items ?? []).map((it) => resolveItem(it, true, promo));
 
     const items = [main, second, third, ...extras].filter(Boolean) as Array<ReturnType<typeof resolveItem>>;
     const total_amount = items.reduce((s, it) => s + it.amount, 0);
@@ -383,10 +390,11 @@ export const createSupplierPickup = createServerFn({ method: "POST" })
     const roles = await getRoles(supabase, userId);
     if (!roles.includes("supplier") && !roles.includes("admin")) throw new Error("Non autorisé");
 
-    const main = resolveItem(data.main, false);
-    const second = data.second_item ? resolveItem(data.second_item, false) : null;
-    const third = data.third_item ? resolveItem(data.third_item, false) : null;
-    const extras = (data.extra_items ?? []).map((it) => resolveItem(it, false));
+    const promo = await readPromoMode(supabase);
+    const main = resolveItem(data.main, false, promo);
+    const second = data.second_item ? resolveItem(data.second_item, false, promo) : null;
+    const third = data.third_item ? resolveItem(data.third_item, false, promo) : null;
+    const extras = (data.extra_items ?? []).map((it) => resolveItem(it, false, promo));
     const items = [main, second, third, ...extras].filter(Boolean) as Array<ReturnType<typeof resolveItem>>;
     const total_amount = items.reduce((s, it) => s + it.amount, 0);
     const total_supplier = items.reduce((s, it) => s + it.supplier_price, 0);
@@ -499,7 +507,7 @@ export const updateSale = createServerFn({ method: "POST" })
         quantity: data.quantity ?? null,
         custom_name: data.custom_name ?? null,
         custom_supplier_price: data.custom_supplier_price ?? null,
-      }, false);
+      }, false, "any");
       patch.article = main.article;
       patch.dimension = main.dimension;
       patch.color = main.color ?? "—";
@@ -512,7 +520,7 @@ export const updateSale = createServerFn({ method: "POST" })
     }
     if (data.second_item !== undefined) {
       if (data.second_item) {
-        const s = resolveItem(data.second_item, false);
+        const s = resolveItem(data.second_item, false, "any");
         patch.second_item = toItemJson(s);
         totalAmount += s.amount;
         totalSupplier += s.supplier_price;
@@ -522,7 +530,7 @@ export const updateSale = createServerFn({ method: "POST" })
     }
     if (data.third_item !== undefined) {
       if (data.third_item) {
-        const t = resolveItem(data.third_item, false);
+        const t = resolveItem(data.third_item, false, "any");
         patch.third_item = toItemJson(t);
         totalAmount += t.amount;
         totalSupplier += t.supplier_price;
@@ -531,7 +539,7 @@ export const updateSale = createServerFn({ method: "POST" })
       }
     }
     if (data.extra_items !== undefined) {
-      const ex = (data.extra_items ?? []).map((it) => resolveItem(it, false));
+      const ex = (data.extra_items ?? []).map((it) => resolveItem(it, false, "any"));
       patch.extra_items = ex.length ? ex.map(toItemJson) : null;
       for (const e of ex) { totalAmount += e.amount; totalSupplier += e.supplier_price; }
     }

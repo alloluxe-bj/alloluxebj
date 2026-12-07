@@ -8,6 +8,7 @@ import { getAdminWeeklyChart } from "@/lib/team.functions";
 import { exportWeeklyReport, exportPeriodReport } from "@/lib/export.functions";
 import { generateWeeklyReportPdf, generatePeriodReportPdf } from "@/lib/receipt";
 
+import { HolidayPromoToggle } from "@/components/HolidayPromo";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fmtMoney, getArticleLabel } from "@/lib/config";
@@ -137,6 +138,7 @@ function DashboardPage() {
     <div className="space-y-6">
       <div className="space-y-1">
         <h2 className="text-2xl font-bold tracking-tight">Tableau de bord</h2>
+        <HolidayPromoToggle />
         <p className="text-sm text-muted-foreground">Aperçu général de l'activité</p>
       </div>
 

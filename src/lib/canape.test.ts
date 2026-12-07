@@ -1,17 +1,30 @@
-import { describe, it, expect } from "vitest";
-import { getPriceLimits, computeProfit, getSupplierPrice, ARTICLES } from "./config";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { getPriceLimits, computeProfit, getSupplierPrice, ARTICLES, HOLIDAY_PROMO_PRICES } from "./config";
 
 describe("Canapé", () => {
-  it("prix autorisé entre 140 000 et 160 000 FCFA", () => {
-    expect(getPriceLimits("canape", "", null, 1)).toEqual({ min: 140000, max: 160000 });
+  it("bornes 140000 et 160000 incluses", () => {
+    const limits = getPriceLimits("canape", "", null, 1);
+    assert.deepEqual(limits, { min: 140000, max: 160000 });
+    for (const [amount, valid] of [[139999, false], [140000, true], [160000, true], [160001, false]] as const) {
+      assert.equal(Boolean(limits && amount >= limits.min && amount <= limits.max), valid);
+    }
   });
-  it("prix d'achat 120 000 FCFA", () => {
-    expect(getSupplierPrice("canape", "", null, 1)).toBe(120000);
-  });
-  it("bénéfice à 150 000 = 30 000", () => {
-    expect(computeProfit("canape", "", 150000, null, 1)).toBe(30000);
-  });
-  it("aucune dimension", () => {
-    expect(ARTICLES.canape.dimensions).toHaveLength(0);
-  });
+  it("achat 120000", () => assert.equal(getSupplierPrice("canape", "", null, 1), 120000));
+  it("bénéfice 30000 pour une vente à 150000", () => assert.equal(computeProfit("canape", "", 150000, null, 1), 30000));
+  it("sans dimension", () => assert.deepEqual(ARTICLES.canape?.dimensions, []));
+});
+describe("Promotion fêtes", () => {
+  const cases = [
+    ["ventilateur", 'Neon 16"', "", 23900], ["woofer", "DJACK 3.1", "", 23900],
+    ["woofer", "AILIPU 3.1 AC/DC", "", 42900], ["television", '32"', "LED", 53900],
+    ["television", '32"', "SMART", 68900], ["television", '45"', "LED", 79900],
+    ["television", '45"', "SMART", 89900], ["television", '50"', "SMART", 102900],
+    ["television", '70"', "SMART", 149900],
+  ] as const;
+  for (const [article, dimension, model, price] of cases) {
+    it(`${article} ${dimension} ${model}: ${price}`, () => assert.deepEqual(getPriceLimits(article, dimension, model, 1, "on"), { min: price, max: price }));
+  }
+  it("désactivation rétablit le prix TV original", () => assert.deepEqual(getPriceLimits("television", '32"', "LED", 1, "off"), { min: 55000, max: 55000 }));
+  it("les autres articles ne changent pas", () => assert.deepEqual(getPriceLimits("canape", "", null, 1, "on"), { min: 140000, max: 160000 }));
 });

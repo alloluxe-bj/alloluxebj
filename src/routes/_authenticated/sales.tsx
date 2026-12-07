@@ -18,6 +18,7 @@ import {
   type SaleStatus,
 } from "@/lib/config";
 import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
+import { useHolidayPromo } from "@/components/HolidayPromo";
 import { SaleItems } from "@/components/SaleItems";
 import { SaleChatDialog } from "@/components/SaleChatDialog";
 import { useSaleChatMeta, SaleChatButton, SaleChatAlert, isInteractiveTarget } from "@/components/SaleChatIndicator";
@@ -363,6 +364,7 @@ function ItemForm({
   isAdmin: boolean; isAssistant: boolean; customs: any[];
 }) {
   const isTv = item.article === "television";
+  const noColor = !!ARTICLES[item.article]?.noColor;
   const isCustom = item.article === "autre";
   const unit = getUnitConfig(item.article);
   const articleColors = getColorOptions(item.article);
@@ -441,7 +443,7 @@ function ItemForm({
         <CustomArticlePicker item={item} onChange={onChange} customs={customs} isAdmin={isAdmin} />
       )}
 
-      {!isTv && item.article && (
+      {!noColor && item.article && (
         <div className="space-y-1.5">
           <Label>Couleur <span className="text-destructive">*</span></Label>
           {articleColors ? (
@@ -503,8 +505,9 @@ function PriceGainHints({
   amount: number; isAssistant: boolean; currentGain: number;
 }) {
   const unit = getUnitConfig(article);
+  const { data: promo } = useHolidayPromo();
   if (!article || (!dimension && !unit)) return null;
-  const limits = getPriceLimits(article, dimension, tvModel || null, quantity ?? 1);
+  const limits = getPriceLimits(article, dimension, tvModel || null, quantity ?? 1, promo?.active ? "on" : "off");
   const gainRange = isAssistant && !unit ? getGainRange(article, dimension) : null;
   const openEnded = !!limits && limits.max === Number.MAX_SAFE_INTEGER;
   const outOfBounds = limits && amount > 0
@@ -668,6 +671,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
     if (!it.article || !it.amount) return false;
     const hasColor = !!it.color?.trim() || !!it.colorImage;
     if (it.article === "television") return !!it.dimension && !!it.tv_model;
+    if (ARTICLES[it.article]?.noColor) return !!it.dimension;
     if (it.article === "autre") return !!it.customId && hasColor;
     if (getUnitConfig(it.article)) return Number(it.quantity) > 0 && hasColor;
     return !!it.dimension && hasColor;
