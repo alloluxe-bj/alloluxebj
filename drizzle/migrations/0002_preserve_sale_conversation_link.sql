@@ -1,0 +1,3 @@
+CREATE OR REPLACE FUNCTION public.preserve_sale_conversation_link() RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$ BEGIN IF NEW.sale_id IS DISTINCT FROM OLD.sale_id THEN RAISE EXCEPTION 'Sale conversation link is permanent'; END IF; RETURN NEW; END; $$;
+CREATE TRIGGER trg_preserve_sale_conversation_link BEFORE UPDATE OF sale_id ON public.conversations FOR EACH ROW EXECUTE FUNCTION public.preserve_sale_conversation_link();
+ALTER POLICY "auth insert conv" ON public.conversations WITH CHECK (created_by = auth.uid() AND sale_id IS NULL);

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Send } from "lucide-react";
 import { VoicePlayer } from "@/components/ChatMedia";
 import { VoiceRecorder } from "@/components/VoiceRecorder";
+import { useSaleChatMeta } from "@/components/SaleChatIndicator";
 import { openSaleConversation } from "@/lib/sale-chat.functions";
 import {
   listMessages, sendMessage, markRead, getVoiceUploadUrl,
@@ -44,8 +45,9 @@ export function SaleChatDialog({
     staleTime: 5 * 60_000,
   });
   const convId = conv?.conversationId;
+  const chatMeta = useSaleChatMeta([saleId], open);
 
-  const { data: msgs = [] } = useQuery({
+  const { data: msgs = [], isPending: messagesPending } = useQuery({
     queryKey: ["messages", convId],
     queryFn: () => listFn({ data: { conversationId: convId ?? "", limit: 100 } }),
     enabled: open && !!convId,
@@ -59,11 +61,11 @@ export function SaleChatDialog({
 
   // Marque lu à l'ouverture et à chaque nouveau message affiché
   useEffect(() => {
-    if (!open || !convId) return;
+    if (!open || !convId || messagesPending) return;
     markFn({ data: { conversationId: convId } })
       .then(() => qc.invalidateQueries({ queryKey: ["sale-chat-meta"] }))
       .catch(() => { /* noop */ });
-  }, [open, convId, msgs.length]);
+  }, [open, convId, msgs.length, messagesPending]);
 
   const voiceNextMap = useMemo(() => {
     const map = new Map<string, string | null>();
@@ -119,7 +121,6 @@ export function SaleChatDialog({
     sendText.mutate(value, { onSettled: () => { sendingRef.current = false; } });
   }
 
-  const voiceSendingRef = useRef(false);
   const sendVoice = useMutation({
     mutationFn: async (v: { blob: Blob; durationMs: number }) => {
       const { path, signedUrl } = await voiceUrlFn({ data: { filename: "note.webm" } });
@@ -134,21 +135,23 @@ export function SaleChatDialog({
       const key = ["messages", convId];
       await qc.cancelQueries({ queryKey: key });
       const prev = qc.getQueryData<any[]>(key) ?? [];
+      const blobUrl = URL.createObjectURL(v.blob);
       qc.setQueryData(key, [...prev, {
         id: `tmp-voice-${Date.now()}`, conversation_id: convId, sender_id: me?.userId,
-        kind: "voice", voice_signed_url: URL.createObjectURL(v.blob),
+        kind: "voice", voice_signed_url: blobUrl,
         voice_duration_ms: v.durationMs, created_at: new Date().toISOString(),
         status: "sending", _optimistic: true,
       }]);
-      return { prev };
+      return { prev, blobUrl };
     },
     onError: (e: any, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["messages", convId], ctx.prev);
       toast.error(e?.message ?? "Échec de l'envoi vocal");
     },
-    onSettled: () => {
-      voiceSendingRef.current = false;
-      qc.invalidateQueries({ queryKey: ["messages", convId] });
+    onSettled: async (_data, _error, _variables, ctx) => {
+      sendingRef.current = false;
+      await qc.invalidateQueries({ queryKey: ["messages", convId] });
+      if (ctx?.blobUrl) URL.revokeObjectURL(ctx.blobUrl);
       qc.invalidateQueries({ queryKey: ["sale-chat-meta"] });
     },
   });
@@ -160,6 +163,7 @@ export function SaleChatDialog({
           <DialogTitle className="text-base">
             💬 Discussion {saleNumber ? <span className="font-mono text-xs">· {saleNumber}</span> : null}
           </DialogTitle>
+          {(chatMeta.get(saleId)?.unread ?? 0) > 0 && <p className="text-xs text-destructive">🔴 {chatMeta.get(saleId)?.unread} messages non lus</p>}
         </DialogHeader>
 
         <div ref={scrollRef} className="h-[55vh] overflow-y-auto px-3 py-2 space-y-2 bg-secondary/20">
@@ -170,7 +174,7 @@ export function SaleChatDialog({
           )}
           {!convError && msgs.length === 0 && (
             <p className="text-center text-xs text-muted-foreground py-8">
-              Aucun message. Écrivez ou enregistrez une note vocale.
+              Aucun message.
             </p>
           )}
           {(msgs as any[]).map((m) => {
@@ -180,6 +184,7 @@ export function SaleChatDialog({
                 <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow ${
                   mine ? "bg-primary text-primary-foreground rounded-br-md" : "bg-card border rounded-bl-md"
                 }`}>
+                  {!mine && <div className="text-xs font-medium mb-1">{conv?.participants.find((p) => p.id === m.sender_id)?.full_name ?? "Participant"}</div>}
                   {m.deleted_at ? (
                     <em className="opacity-70">Message supprimé</em>
                   ) : m.kind === "voice" ? (
@@ -210,16 +215,16 @@ export function SaleChatDialog({
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doSend(); } }}
           />
           <VoiceRecorder
-            disabled={!convId}
+            disabled={!convId || sendText.isPending || sendVoice.isPending}
             onComplete={(blob, durationMs) => {
-              if (voiceSendingRef.current || !convId) return;
-              voiceSendingRef.current = true;
+              if (sendingRef.current || !convId) return;
+              sendingRef.current = true;
               sendVoice.mutate({ blob, durationMs });
             }}
             onError={(msg) => toast.error(msg)}
           />
           <Button size="icon" onClick={doSend}
-            disabled={!convId || !text.trim() || sendText.isPending}
+            disabled={!convId || !text.trim() || sendText.isPending || sendVoice.isPending}
             className={sendText.isPending ? "opacity-60" : ""}>
             <Send className="w-4 h-4" />
           </Button>

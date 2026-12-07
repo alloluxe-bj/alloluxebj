@@ -13,6 +13,7 @@ import { fmtMoney } from "@/lib/config";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/agents")({
+  head: () => ({ meta: [{"title": "Gestion des agents · AllôLuxe"}, {"name": "description", "content": "Gestion des agents de l’équipe AllôLuxe."}, {"property": "og:title", "content": "Gestion des agents · AllôLuxe"}, {"property": "og:description", "content": "Gestion des agents de l’équipe AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: AgentsPage,
 });
 

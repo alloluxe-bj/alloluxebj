@@ -100,14 +100,13 @@ export const ARTICLES: Record<string, ArticleConfig> = {
   ventilateur: {
     label: "Ventilateur",
     noColor: true,
-    // Prix d'achat à définir (0 = vente bloquée tant que non renseigné)
-    dimensions: [{ label: 'Neon 16"', supplierPrice: 0 }],
+    dimensions: [{ label: 'Neon 16"', supplierPrice: 20000 }],
   },
   woofer: {
     label: "Woofer",
     noColor: true,
     dimensions: [
-      { label: "DJACK 3.1", supplierPrice: 0 },
+      { label: "DJACK 3.1", supplierPrice: 20000 },
       { label: "AILIPU 3.1 AC/DC", supplierPrice: 0 },
     ],
   },
@@ -197,6 +196,8 @@ export function getColorOptions(articleKey: string): string[] | null {
 type PriceRange = { min: number; max: number };
 
 export const PRICE_LIMITS: Record<string, Record<string, PriceRange>> = {
+  ventilateur: { 'Neon 16"': { min: 25000, max: 25000 } },
+  woofer: { "DJACK 3.1": { min: 25000, max: 25000 } },
   pose_tv: {
     "1m20": { min: 19000, max: 19000 },
     "1m60": { min: 25000, max: 30000 },

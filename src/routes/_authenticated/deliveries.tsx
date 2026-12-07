@@ -22,6 +22,7 @@ import { IssueReportDialog } from "@/components/IssueReportDialog";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/deliveries")({
+  head: () => ({ meta: [{"title": "Livraisons · AllôLuxe"}, {"name": "description", "content": "Suivi des livraisons et discussions par vente AllôLuxe."}, {"property": "og:title", "content": "Livraisons · AllôLuxe"}, {"property": "og:description", "content": "Suivi des livraisons et discussions par vente AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: DeliveriesPage,
 });
 

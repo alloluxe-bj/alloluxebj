@@ -134,7 +134,7 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
     if (!['32"', '45"', '50"', '70"'].includes(dimension)) throw new Error("Dimension TV invalide.");
     if (['50"', '70"'].includes(dimension) && tv_model === "LED") throw new Error("La 50\" est uniquement disponible en SMART.");
     supplier_price = getTvSupplierPriceServer(dimension, tv_model);
-    if (!supplier_price) throw new Error("Combinaison TV invalide.");
+    if (!supplier_price) throw new Error(dimension === '70"' ? "Prix d’achat TV 70\" à confirmer avant la vente." : "Combinaison TV invalide.");
   } else if (article === "autre") {
     const name = (input.custom_name || "").trim();
     if (!name) throw new Error("Article personnalisé requis.");
@@ -150,7 +150,7 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
     supplier_price = unit.buyPrice * quantity;
   } else if (article in ARTICLES) {
     supplier_price = getSupplierPrice(article, dimension);
-    if (!supplier_price) throw new Error("Dimension invalide pour cet article.");
+    if (!supplier_price) throw new Error(["woofer", "ventilateur"].includes(article) ? "Prix d’achat de cet article à confirmer avant la vente." : "Dimension invalide pour cet article.");
   } else {
     throw new Error("Article invalide.");
   }

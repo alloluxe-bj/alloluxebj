@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { getMe } from "@/lib/auth.functions";
 
 export const Route = createFileRoute("/_authenticated/app")({
+  head: () => ({ meta: [{"title": "Espace professionnel · AllôLuxe"}, {"name": "description", "content": "Votre espace professionnel AllôLuxe."}, {"property": "og:title", "content": "Espace professionnel · AllôLuxe"}, {"property": "og:description", "content": "Votre espace professionnel AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: Dispatcher,
 });
 

@@ -16,6 +16,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/other-income")({
+  head: () => ({ meta: [{"title": "Autres entrées · AllôLuxe"}, {"name": "description", "content": "Suivi des autres entrées financières AllôLuxe."}, {"property": "og:title", "content": "Autres entrées · AllôLuxe"}, {"property": "og:description", "content": "Suivi des autres entrées financières AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: OtherIncomePage,
 });
 

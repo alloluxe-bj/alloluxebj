@@ -19,6 +19,7 @@ import { toast } from "sonner";
 
 
 export const Route = createFileRoute("/_authenticated/team")({
+  head: () => ({ meta: [{"title": "Équipe · AllôLuxe"}, {"name": "description", "content": "Suivi des membres et paiements de l’équipe AllôLuxe."}, {"property": "og:title", "content": "Équipe · AllôLuxe"}, {"property": "og:description", "content": "Suivi des membres et paiements de l’équipe AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   beforeLoad: async () => {
     try {
       const me = await getMe();

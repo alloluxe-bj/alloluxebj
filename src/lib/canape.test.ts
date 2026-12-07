@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { getPriceLimits, computeProfit, getSupplierPrice, ARTICLES, HOLIDAY_PROMO_PRICES } from "./config";
+import { getPriceLimits, computeProfit, getSupplierPrice, ARTICLES, getPromoPrice } from "./config";
 
 describe("Canapé", () => {
   it("bornes 140000 et 160000 incluses", () => {
@@ -26,5 +26,8 @@ describe("Promotion fêtes", () => {
     it(`${article} ${dimension} ${model}: ${price}`, () => assert.deepEqual(getPriceLimits(article, dimension, model, 1, "on"), { min: price, max: price }));
   }
   it("désactivation rétablit le prix TV original", () => assert.deepEqual(getPriceLimits("television", '32"', "LED", 1, "off"), { min: 55000, max: 55000 }));
+  it("ventilateur achat 20000 et vente hors promo 25000", () => { assert.equal(getSupplierPrice("ventilateur", 'Neon 16"'), 20000); assert.deepEqual(getPriceLimits("ventilateur", 'Neon 16"'), { min: 25000, max: 25000 }); });
+  it("bénéfice ventilateur promo 3900", () => assert.equal(computeProfit("ventilateur", 'Neon 16"', 23900), 3900));
+  it("DJACK achat 20000 et vente normale 25000", () => { assert.equal(getSupplierPrice("woofer", "DJACK 3.1"), 20000); assert.deepEqual(getPriceLimits("woofer", "DJACK 3.1"), { min: 25000, max: 25000 }); });
   it("les autres articles ne changent pas", () => assert.deepEqual(getPriceLimits("canape", "", null, 1, "on"), { min: 140000, max: 160000 }));
 });

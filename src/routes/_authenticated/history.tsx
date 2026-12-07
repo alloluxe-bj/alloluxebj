@@ -5,6 +5,7 @@ import { listHistory } from "@/lib/history.functions";
 import { Card } from "@/components/ui/card";
 
 export const Route = createFileRoute("/_authenticated/history")({
+  head: () => ({ meta: [{"title": "Historique · AllôLuxe"}, {"name": "description", "content": "Historique des opérations AllôLuxe."}, {"property": "og:title", "content": "Historique · AllôLuxe"}, {"property": "og:description", "content": "Historique des opérations AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: HistoryPage,
 });
 

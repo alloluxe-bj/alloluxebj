@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { canAccessSale, saleMessageMeta } from "./sale-chat.rules";
 
 // ============================================================
 // Discussion individuelle par vente.
@@ -9,19 +10,10 @@ import { z } from "zod";
 // via conversations.sale_id (unique). Aucun système parallèle.
 // ============================================================
 
-const DELIVERED_STATUSES = ["livre", "picked_up"];
 
 async function getRoles(supabase: any, userId: string): Promise<string[]> {
   const { data } = await supabase.from("user_roles").select("role").eq("user_id", userId);
   return (data ?? []).map((r: any) => r.role);
-}
-
-/** Le user a-t-il le droit de voir cette vente (donc sa discussion) ? */
-function canAccessSale(sale: any, roles: string[], userId: string): boolean {
-  if (roles.includes("admin") || roles.includes("supervisor")) return true;
-  if (roles.includes("assistant") && ((sale.assistant_id ?? sale.created_by) === userId)) return true;
-  if (roles.includes("delivery") && sale.assigned_to === userId) return true;
-  return false;
 }
 
 /**
@@ -35,15 +27,14 @@ export const openSaleConversation = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
     const roles = await getRoles(supabase, userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-
-    const { data: sale } = await (supabaseAdmin as any)
+    const { data: sale } = await supabase
       .from("sales")
       .select("id,sale_number,article,dimension,assistant_id,created_by,assigned_to,is_unassigned,status")
       .eq("id", data.saleId)
       .maybeSingle();
     if (!sale) throw new Error("Vente introuvable.");
     if (!canAccessSale(sale, roles, userId)) throw new Error("Non autorisé");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     let { data: conv } = await (supabaseAdmin as any)
       .from("conversations").select("id").eq("sale_id", data.saleId).maybeSingle();
@@ -67,12 +58,13 @@ export const openSaleConversation = createServerFn({ method: "POST" })
 
     // Participants attendus : admins + assistant bénéficiaire + livreur assigné + moi
     const { data: adminRows } = await (supabaseAdmin as any)
-      .from("user_roles").select("user_id").eq("role", "admin");
+      .from("user_roles").select("user_id").in("role", ["admin", "supervisor"]);
     const expected = new Set<string>([
       ...((adminRows ?? []).map((r: any) => r.user_id)),
       userId,
     ]);
-    if (sale.assistant_id ?? sale.created_by) expected.add(sale.assistant_id ?? sale.created_by);
+    const beneficiary = sale.assistant_id ?? sale.created_by;
+    if (beneficiary) expected.add(beneficiary);
     if (sale.assigned_to) expected.add(sale.assigned_to);
 
     await (supabaseAdmin as any).from("conversation_participants").upsert(
@@ -84,7 +76,8 @@ export const openSaleConversation = createServerFn({ method: "POST" })
       .update({ hidden_at: null })
       .eq("conversation_id", conv.id).eq("user_id", userId);
 
-    return { conversationId: conv.id as string, saleId: data.saleId, title: `Vente ${sale.sale_number ?? ""}`.trim() };
+    const { data: participants } = await supabaseAdmin.from("profiles").select("id,full_name").in("id", Array.from(expected));
+    return { participants: participants ?? [], conversationId: conv.id as string, saleId: data.saleId, title: `Vente ${sale.sale_number ?? ""}`.trim() };
   });
 
 /**
@@ -121,30 +114,13 @@ export const listSaleChatMeta = createServerFn({ method: "POST" })
       (supabaseAdmin as any).from("user_roles").select("user_id").eq("role", "delivery"),
     ]);
 
-    const statusBySale = new Map<string, string>((sales ?? []).map((s: any) => [s.id, s.status]));
     const lastReadByConv = new Map<string, string | null>((parts ?? []).map((p: any) => [p.conversation_id, p.last_read_at ?? null]));
     const deliveryIds = new Set((deliveryRoles ?? []).map((r: any) => r.user_id));
 
     return convs.map((c: any) => {
-      const lastRead = lastReadByConv.get(c.id);
-      const lastReadMs = lastRead ? new Date(lastRead).getTime() : 0;
-      let unread = 0;
-      let hasDeliveryMessage = false;
-      for (const m of msgs ?? []) {
-        if (m.conversation_id !== c.id || m.deleted_at) continue;
-        if (m.kind === "system" || m.kind === "call") continue;
-        if (m.sender_id !== userId && new Date(m.created_at).getTime() > lastReadMs) unread++;
-        const sale = permitted.find((s) => s.id === c.sale_id);
-        if (["text", "voice"].includes(m.kind) && deliveryIds.has(m.sender_id)
-          && new Date(m.created_at).getTime() > (sale?.delivered_at ? new Date(sale.delivered_at).getTime() : 0)) hasDeliveryMessage = true;
-      }
-      const status = statusBySale.get(c.sale_id);
-      const delivered = DELIVERED_STATUSES.includes(String(status));
-      return {
-        sale_id: c.sale_id as string,
-        conversation_id: c.id as string,
-        unread,
-        alert: hasDeliveryMessage && !delivered,
-      };
+      const sale = permitted.find((s) => s.id === c.sale_id);
+      if (!sale) return { sale_id: c.sale_id as string, conversation_id: c.id as string, unread: 0, alert: false };
+      const meta = saleMessageMeta(msgs ?? [], c.id, userId, lastReadByConv.get(c.id) ?? null, deliveryIds as Set<string>, sale);
+      return { sale_id: c.sale_id as string, conversation_id: c.id as string, ...meta };
     });
   });

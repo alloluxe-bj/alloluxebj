@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/admin-messages")({
+  head: () => ({ meta: [{"title": "Discussions administrateur · AllôLuxe"}, {"name": "description", "content": "Consultation des discussions AllôLuxe autorisées."}, {"property": "og:title", "content": "Discussions administrateur · AllôLuxe"}, {"property": "og:description", "content": "Consultation des discussions AllôLuxe autorisées."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   ssr: false,
   component: AdminMessagesPage,
 });

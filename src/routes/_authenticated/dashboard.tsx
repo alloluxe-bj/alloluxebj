@@ -24,6 +24,7 @@ import {
 } from "recharts";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
+  head: () => ({ meta: [{"title": "Tableau de bord · AllôLuxe"}, {"name": "description", "content": "Suivi des ventes, finances et promotion des fêtes AllôLuxe."}, {"property": "og:title", "content": "Tableau de bord · AllôLuxe"}, {"property": "og:description", "content": "Suivi des ventes, finances et promotion des fêtes AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   // V5 — admin-only, zero flash for assistants/livreurs.
   beforeLoad: async () => {
     try {

@@ -7,7 +7,9 @@ import {
 } from "@/lib/sales.functions";
 import { getSupplierWeeklyTotal } from "@/lib/export.functions";
 import { getMe } from "@/lib/auth.functions";
-import { ARTICLES, COLORS, fmtMoney, STATUS_META, type SaleStatus, waLink } from "@/lib/config";
+import { ARTICLES, COLORS, getUnitConfig, getColorOptions, fmtMoney, STATUS_META, type SaleStatus, waLink } from "@/lib/config";
+import { SaleChatDialog } from "@/components/SaleChatDialog";
+import { useSaleChatMeta, SaleChatButton, isInteractiveTarget } from "@/components/SaleChatIndicator";
 import { SaleItems } from "@/components/SaleItems";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,10 +22,11 @@ import { Check, MessageCircle, Store, Plus, X, Filter } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/pickups")({
+  head: () => ({ meta: [{"title": "Retraits · AllôLuxe"}, {"name": "description", "content": "Suivi des retraits boutique AllôLuxe."}, {"property": "og:title", "content": "Retraits · AllôLuxe"}, {"property": "og:description", "content": "Suivi des retraits boutique AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: PickupsPage,
 });
 
-type ItemDraft = { article: string; dimension: string; color: string; amount: string };
+type ItemDraft = { article: string; dimension: string; color: string; amount: string; quantity?: string };
 const emptyItem = (): ItemDraft => ({ article: "", dimension: "", color: "", amount: "" });
 
 function PickupsPage() {
@@ -32,6 +35,7 @@ function PickupsPage() {
   const meFn = useServerFn(getMe);
   const qc = useQueryClient();
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: () => meFn() });
+  const [chatSale, setChatSale] = useState<{ id: string; number?: string | null } | null>(null);
   const isSupplier = !!(me as any)?.isSupplier;
 
   const { data: items = [] } = useQuery({
@@ -79,6 +83,8 @@ function PickupsPage() {
     [items, fDate, fWeek, fArticle, fPhone]);
   const pending = filteredItems.filter((s: any) => s.status === "ready_for_pickup");
   const done = filteredItems.filter((s: any) => s.status === "picked_up");
+
+  const chatMeta = useSaleChatMeta(filteredItems.map((s) => s.id), !isSupplier);
 
   const [tab, setTab] = useState<"pending" | "mine">("pending");
 
@@ -155,7 +161,7 @@ function PickupsPage() {
             {pending.map((s: any) => {
               const meta = STATUS_META[s.status as SaleStatus];
               return (
-                <Card key={s.id} className="p-4 rounded-2xl shadow-sm">
+                <Card key={s.id} className="p-4 rounded-2xl shadow-sm" onClick={(e) => { if (!isSupplier && !isInteractiveTarget(e)) setChatSale({ id: s.id, number: s.sale_number }); }}> 
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${meta.className}`}>
@@ -174,6 +180,7 @@ function PickupsPage() {
                     </div>
                     <div className="text-right font-bold text-lg">{fmtMoney(Number(s.amount))}</div>
                   </div>
+                  {!isSupplier && <SaleChatButton meta={chatMeta.get(s.id)} onOpen={() => setChatSale({ id: s.id, number: s.sale_number })} />}
                   <Button className="mt-3 w-full bg-status-delivered hover:bg-status-delivered/90 rounded-xl"
                     onClick={() => m.mutate(s.id)} disabled={m.isPending}>
                     <Check className="w-4 h-4 mr-1" /> Confirmer retrait client
@@ -188,7 +195,7 @@ function PickupsPage() {
             <section className="space-y-3">
               <h3 className="text-sm font-semibold uppercase text-muted-foreground">Récents retirés</h3>
               {done.slice(0, 20).map((s: any) => (
-                <Card key={s.id} className="p-3 rounded-2xl flex justify-between items-center">
+                <Card key={s.id} className="p-3 rounded-2xl flex justify-between items-center" onClick={(e) => { if (!isInteractiveTarget(e)) setChatSale({ id: s.id, number: s.sale_number }); }}> 
                   <div className="text-sm min-w-0 flex-1">
                     <SaleItems sale={s} />
                     <div className="text-xs text-muted-foreground">{s.client_phone}</div>
@@ -212,6 +219,7 @@ function PickupsPage() {
         </>
       )}
 
+      {chatSale && <SaleChatDialog saleId={chatSale.id} saleNumber={chatSale.number} open onOpenChange={(open) => { if (!open) setChatSale(null); }} />}
       {isSupplier && tab === "mine" && <SupplierAddedPickups />}
     </div>
   );
@@ -281,6 +289,8 @@ function SupplierAddedPickups() {
 
 function PickupItemForm({ item, onChange }: { item: ItemDraft; onChange: (it: ItemDraft) => void }) {
   const isTv = item.article === "television";
+  const unit = getUnitConfig(item.article);
+  const colors = getColorOptions(item.article) ?? COLORS;
   const dims = item.article && ARTICLES[item.article] ? ARTICLES[item.article].dimensions : [];
   return (
     <div className="space-y-3 rounded-xl border p-3 bg-card">
@@ -295,7 +305,7 @@ function PickupItemForm({ item, onChange }: { item: ItemDraft; onChange: (it: It
           </SelectContent>
         </Select>
       </div>
-      {item.article && !isTv && (
+      {item.article && !isTv && !unit && (
         <div className="space-y-1.5">
           <Label>Dimension</Label>
           <Select value={item.dimension} onValueChange={(v) => onChange({ ...item, dimension: v })}>
@@ -306,13 +316,14 @@ function PickupItemForm({ item, onChange }: { item: ItemDraft; onChange: (it: It
           </Select>
         </div>
       )}
-      {item.article && !isTv && (
+      {unit && <div className="space-y-1.5"><Label>Quantité</Label><Input type="number" min="1" value={item.quantity ?? ""} onChange={(e) => onChange({ ...item, quantity: e.target.value })} /></div>}
+      {item.article && !ARTICLES[item.article]?.noColor && (
         <div className="space-y-1.5">
           <Label>Couleur</Label>
           <Select value={item.color} onValueChange={(v) => onChange({ ...item, color: v })}>
             <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
             <SelectContent>
-              {COLORS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              {colors.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
@@ -340,10 +351,11 @@ function NewSupplierPickupDialog() {
       dimension: it.dimension,
       color: it.color || null,
       amount: Number(it.amount),
+      quantity: getUnitConfig(it.article) ? Number(it.quantity) : undefined,
     };
   }
   const itemOk = (it: ItemDraft) =>
-    !!it.article && !!it.dimension && !!it.color && !!it.amount && Number(it.amount) > 0;
+    !!it.article && (getUnitConfig(it.article) ? Number(it.quantity) > 0 : !!it.dimension) && (!!ARTICLES[it.article]?.noColor || !!it.color) && !!it.amount && Number(it.amount) > 0;
 
   const create = useMutation({
     mutationFn: () => fn({

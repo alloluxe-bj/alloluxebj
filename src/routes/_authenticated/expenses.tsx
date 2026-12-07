@@ -19,6 +19,7 @@ import { Plus, Trash2, Pencil, CheckCircle2, Lock, Unlock } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
+  head: () => ({ meta: [{"title": "Dépenses · AllôLuxe"}, {"name": "description", "content": "Gestion des dépenses AllôLuxe."}, {"property": "og:title", "content": "Dépenses · AllôLuxe"}, {"property": "og:description", "content": "Gestion des dépenses AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: ExpensesPage,
 });
 

@@ -15,6 +15,7 @@ import {
 } from "recharts";
 
 export const Route = createFileRoute("/_authenticated/assistant")({
+  head: () => ({ meta: [{"title": "Bilan assistant · AllôLuxe"}, {"name": "description", "content": "Suivi personnel des ventes et gains AllôLuxe."}, {"property": "og:title", "content": "Bilan assistant · AllôLuxe"}, {"property": "og:description", "content": "Suivi personnel des ventes et gains AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: AssistantDashboard,
 });
 

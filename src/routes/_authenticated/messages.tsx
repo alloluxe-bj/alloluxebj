@@ -24,6 +24,7 @@ import { VoicePlayer, ImageBubble, StickerBubble, StickerPicker } from "@/compon
 import { VoiceRecorder } from "@/components/VoiceRecorder";
 
 export const Route = createFileRoute("/_authenticated/messages")({
+  head: () => ({ meta: [{"title": "Messagerie · AllôLuxe"}, {"name": "description", "content": "Messages écrits et vocaux de l’équipe AllôLuxe."}, {"property": "og:title", "content": "Messagerie · AllôLuxe"}, {"property": "og:description", "content": "Messages écrits et vocaux de l’équipe AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   ssr: false,
   component: MessagesPage,
 });

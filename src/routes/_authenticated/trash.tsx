@@ -23,6 +23,7 @@ import { RotateCcw, Trash2, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/trash")({
+  head: () => ({ meta: [{"title": "Corbeille · AllôLuxe"}, {"name": "description", "content": "Gestion des ventes archivées AllôLuxe."}, {"property": "og:title", "content": "Corbeille · AllôLuxe"}, {"property": "og:description", "content": "Gestion des ventes archivées AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: TrashPage,
 });
 

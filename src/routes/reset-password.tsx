@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/reset-password")({
+  head: () => ({ meta: [{"title": "Nouveau mot de passe · AllôLuxe"}, {"name": "description", "content": "Réinitialisation de votre mot de passe AllôLuxe."}, {"property": "og:title", "content": "Nouveau mot de passe · AllôLuxe"}, {"property": "og:description", "content": "Réinitialisation de votre mot de passe AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   ssr: false,
   component: ResetPasswordPage,
 });

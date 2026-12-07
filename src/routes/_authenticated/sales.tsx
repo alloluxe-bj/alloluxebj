@@ -37,6 +37,7 @@ import { Plus, X, Trash2, MessageCircle, Receipt, Pencil, Search, AlertTriangle,
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/sales")({
+  head: () => ({ meta: [{"title": "Ventes · AllôLuxe"}, {"name": "description", "content": "Articles, ventes et discussions dédiées AllôLuxe."}, {"property": "og:title", "content": "Ventes · AllôLuxe"}, {"property": "og:description", "content": "Articles, ventes et discussions dédiées AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: SalesPage,
 });
 

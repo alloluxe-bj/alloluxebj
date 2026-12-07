@@ -15,6 +15,13 @@
       "when": 1796684053448,
       "tag": "0001_secure_sale_conversation_access",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796684237954,
+      "tag": "0002_preserve_sale_conversation_link",
+      "breakpoints": true
     }
   ]
 }

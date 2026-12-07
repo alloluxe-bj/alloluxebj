@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/auth")({
+  head: () => ({ meta: [{"title": "Connexion · AllôLuxe"}, {"name": "description", "content": "Connexion sécurisée à AllôLuxe."}, {"property": "og:title", "content": "Connexion · AllôLuxe"}, {"property": "og:description", "content": "Connexion sécurisée à AllôLuxe."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   ssr: false,
   component: AuthPage,
 });
