@@ -17,8 +17,8 @@ export const ARTICLES: Record<string, ArticleConfig> = {
   pose_tv: {
     label: "Pose TV",
     dimensions: [
-      { label: "1m20", supplierPrice: 15000 },
-      { label: "1m60", supplierPrice: 20000 },
+      { label: "1m20", supplierPrice: 14000 },
+      { label: "1m60", supplierPrice: 19000 },
     ],
   },
   armoire: {
@@ -31,8 +31,8 @@ export const ARTICLES: Record<string, ArticleConfig> = {
   gueridon: {
     label: "Guéridon",
     dimensions: [
-      { label: "70/55", supplierPrice: 15000 },
-      { label: "90/60", supplierPrice: 20000 },
+      { label: "70/55", supplierPrice: 14000 },
+      { label: "90/60", supplierPrice: 19000 },
       { label: "Rond", supplierPrice: 6000 },
       { label: "Rond 2 en 1", supplierPrice: 20000 },
     ],
@@ -40,7 +40,7 @@ export const ARTICLES: Record<string, ArticleConfig> = {
   porte_verre: {
     label: "Porte verre",
     dimensions: [
-      { label: "1m20", supplierPrice: 20000 },
+      { label: "1m20", supplierPrice: 19000 },
       { label: "1m60", supplierPrice: 25000 },
     ],
   },
@@ -74,7 +74,7 @@ export const ARTICLES: Record<string, ArticleConfig> = {
     label: "Guéridon Modèle luxueux",
     dimensions: [
       { label: "70/55", supplierPrice: 18000 },
-      { label: "90/60", supplierPrice: 22500 },
+      { label: "90/60", supplierPrice: 22000 },
     ],
   },
   rideaux: {

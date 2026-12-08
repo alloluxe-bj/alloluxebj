@@ -1,4 +1,6 @@
 # Roadmap
+- [x] Mettre à jour les prix d’achat confirmés des dimensions existantes, sans changer les prix de vente ou les ventes historiques.
+- [ ] Guéridon 1m10/60 : achat confirmé à 25 000 FCFA ; ajout en attente du prix de vente autorisé.
 - [x] Discussion par vente : cartes ventes/livraisons/retraits, textes et vocaux, alertes livreur, compteurs individuels, accès sécurisés.
 - [x] Canapé : achat 120 000, vente 140 000–160 000, quantité, sans dimension, couleurs dédiées.
 - [x] Interrupteur promo fêtes admin : état partagé, validation serveur, retour aux tarifs normaux sans toucher aux ventes existantes.
