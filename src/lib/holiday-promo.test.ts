@@ -7,6 +7,8 @@ import {
   getPromoGift,
   getPromoPrice,
   getSupplierPrice,
+  computeProfit,
+  computeAssistantGain,
   isAmountWithinLimits,
   isPromoOnly,
 } from "./config";
@@ -67,19 +69,23 @@ describe("Promotion des fêtes — liste complète confirmée le 8 décembre 202
 });
 
 describe("Nouveaux packs promo", () => {
-  const unconfirmedPurchases = [
-    ["duo_luxe", "Pose TV 1m20 + Guéridon 70/55"],
-    ["duo_luxe", "Pose TV 1m60 + Guéridon 90/60"],
-    ["complet", "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m60"],
-    ["complet", "Pose TV 1m60 + Guéridon 70/55 + Porte verre 1m20"],
-    ["complet", "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m60"],
-    ["complet", "Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m20"],
-    ["complet", "Pose TV 1m60 + Guéridon 70/55 + Porte verre 1m60"],
+  const confirmedPurchases = [
+    ["duo_luxe", "Pose TV 1m20 + Guéridon 70/55", 28000, 44900, 16900, 6760],
+    ["duo_luxe", "Pose TV 1m60 + Guéridon 90/60", 38000, 54900, 16900, 6760],
+    ["complet", "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m60", 58000, 72900, 14900, 5960],
+    ["complet", "Pose TV 1m60 + Guéridon 70/55 + Porte verre 1m20", 52000, 61900, 9900, 3960],
+    ["complet", "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m60", 53000, 64900, 11900, 4760],
+    ["complet", "Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m20", 57000, 71900, 14900, 5960],
+    ["complet", "Pose TV 1m60 + Guéridon 70/55 + Porte verre 1m60", 58000, 72900, 14900, 5960],
   ] as const;
 
-  for (const [article, dimension] of unconfirmedPurchases) {
-    it(`${article} ${dimension} : prix d'achat non inventé`, () => {
-      assert.equal(getSupplierPrice(article, dimension), 0);
+  for (const [article, dimension, purchase, salePrice, profit, gain] of confirmedPurchases) {
+    it(`${article} ${dimension} : achat confirmé et calculs promo`, () => {
+      assert.equal(getSupplierPrice(article, dimension), purchase);
+      assert.equal(computeProfit(article, dimension, salePrice), profit);
+      assert.equal(computeAssistantGain(article, dimension, salePrice), gain);
+      assert.deepEqual(getPriceLimits(article, dimension, null, 1, "on"), { min: salePrice, max: salePrice });
+      assert.ok(isAmountWithinLimits(salePrice, getPriceLimits(article, dimension, null, 1, "on")));
       assert.equal(isPromoOnly(article, dimension), true);
       assert.equal(getPriceLimits(article, dimension, null, 1, "off"), null);
       const price = getPromoPrice(article, dimension);
