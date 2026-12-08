@@ -376,10 +376,16 @@ export function computeProfit(
   return amount - getSupplierPrice(article, dimension, tvModel, quantity);
 }
 
+/** Une seule règle de validation pour le formulaire et le serveur. */
+export function isAmountWithinLimits(amount: number, limits: PriceRange | null): boolean {
+  if (!limits) return true;
+  return amount >= limits.min && (limits.max === Number.MAX_SAFE_INTEGER || amount <= limits.max);
+}
+
 // Range of possible gains for a given article+dimension (UX helper)
-export function getGainRange(article: string, dimension: string, tvModel?: string | null): { min: number; max: number } {
+export function getGainRange(article: string, dimension: string, tvModel?: string | null, promo: PromoMode = "off"): { min: number; max: number } {
   if (!article || !dimension) return { min: 0, max: 0 };
-  const limits = getPriceLimits(article, dimension, tvModel);
+  const limits = getPriceLimits(article, dimension, tvModel, 1, promo);
   const supplier = getSupplierPrice(article, dimension, tvModel);
   if (!limits || limits.max === Number.MAX_SAFE_INTEGER) return { min: 0, max: 0 };
   return {

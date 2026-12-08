@@ -3,7 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
   ARTICLES, getSupplierPrice, isoWeekNumber,
-  getPriceLimits, formatAmount, getArticleLabel, getUnitConfig, type PromoMode,
+  getPriceLimits, formatAmount, getArticleLabel, getUnitConfig, isAmountWithinLimits, type PromoMode,
 } from "./config";
 
 
@@ -168,7 +168,7 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
   // V5 — price limits validation (skip for "autre" / catalogue libre)
   if (article !== "autre") {
     const limits = getPriceLimits(article, dimension, tv_model, quantity, promo);
-    if (limits) {
+    if (limits && !isAmountWithinLimits(input.amount, limits)) {
       if (unit) {
         if (input.amount < limits.min) {
           throw new Error(
@@ -182,7 +182,7 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
             `maximum ${formatAmount(limits.max)} FCFA.`,
           );
         }
-      } else if (input.amount < limits.min || input.amount > limits.max) {
+      } else {
         throw new Error(
           `Montant invalide pour ${getArticleLabel(article)} ${dimension}` +
           `${tv_model ? " " + tv_model : ""} — autorisé entre ` +

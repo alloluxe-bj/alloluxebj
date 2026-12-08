@@ -18,6 +18,7 @@ export function HolidayPromoToggle() {
     mutationFn: (active: boolean) => write({ data: { active } }),
     onSuccess: (result) => {
       qc.setQueryData(["holiday-promo"], result);
+      qc.invalidateQueries({ queryKey: ["holiday-promo"] });
       toast.success(result.active ? "Promo des fêtes activée" : "Prix habituels rétablis");
     },
     onError: () => toast.error("Impossible de modifier la promotion."),

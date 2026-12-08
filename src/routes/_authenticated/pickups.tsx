@@ -7,7 +7,8 @@ import {
 } from "@/lib/sales.functions";
 import { getSupplierWeeklyTotal } from "@/lib/export.functions";
 import { getMe } from "@/lib/auth.functions";
-import { ARTICLES, COLORS, getUnitConfig, getColorOptions, fmtMoney, STATUS_META, type SaleStatus, waLink } from "@/lib/config";
+import { ARTICLES, COLORS, getUnitConfig, getColorOptions, fmtMoney, formatAmount, getPriceLimits, isAmountWithinLimits, STATUS_META, type PromoMode, type SaleStatus, waLink } from "@/lib/config";
+import { useHolidayPromo } from "@/components/HolidayPromo";
 import { SaleChatDialog } from "@/components/SaleChatDialog";
 import { useSaleChatMeta, SaleChatButton, isInteractiveTarget } from "@/components/SaleChatIndicator";
 import { SaleItems } from "@/components/SaleItems";
@@ -287,11 +288,14 @@ function SupplierAddedPickups() {
   );
 }
 
-function PickupItemForm({ item, onChange }: { item: ItemDraft; onChange: (it: ItemDraft) => void }) {
+function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChange: (it: ItemDraft) => void; promoMode: PromoMode }) {
   const isTv = item.article === "television";
   const unit = getUnitConfig(item.article);
   const colors = getColorOptions(item.article) ?? COLORS;
   const dims = item.article && ARTICLES[item.article] ? ARTICLES[item.article].dimensions : [];
+  const quantity = unit ? Math.max(1, Number(item.quantity) || 1) : 1;
+  const limits = getPriceLimits(item.article, item.dimension, null, quantity, promoMode);
+  const openEnded = !!limits && limits.max === Number.MAX_SAFE_INTEGER;
   return (
     <div className="space-y-3 rounded-xl border p-3 bg-card">
       <div className="space-y-1.5">
@@ -330,8 +334,17 @@ function PickupItemForm({ item, onChange }: { item: ItemDraft; onChange: (it: It
       )}
       <div className="space-y-1.5">
         <Label>Montant (FCFA)</Label>
-        <Input type="number" min="0" inputMode="numeric" value={item.amount}
+        <Input type="number" min={limits?.min ?? 0}
+          max={limits && !openEnded ? limits.max : undefined}
+          inputMode="numeric" value={item.amount}
           onChange={(e) => onChange({ ...item, amount: e.target.value })} />
+        {limits && (
+          <p className={`text-[11px] ${Number(item.amount) > 0 && !isAmountWithinLimits(Number(item.amount), limits) ? "text-destructive font-medium" : "text-muted-foreground"}`}>
+            {openEnded
+              ? `💰 Prix minimum : ${formatAmount(limits.min)} FCFA`
+              : `💰 Prix autorisé : ${formatAmount(limits.min)}${limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA`}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -344,6 +357,8 @@ function NewSupplierPickupDialog() {
   const [third, setThird] = useState<ItemDraft | null>(null);
   const qc = useQueryClient();
   const fn = useServerFn(createSupplierPickup);
+  const { data: promo } = useHolidayPromo();
+  const promoMode: PromoMode = promo?.active ? "on" : "off";
 
   function payload(it: ItemDraft) {
     return {
@@ -354,8 +369,14 @@ function NewSupplierPickupDialog() {
       quantity: getUnitConfig(it.article) ? Number(it.quantity) : undefined,
     };
   }
-  const itemOk = (it: ItemDraft) =>
-    !!it.article && (getUnitConfig(it.article) ? Number(it.quantity) > 0 : !!it.dimension) && (!!ARTICLES[it.article]?.noColor || !!it.color) && !!it.amount && Number(it.amount) > 0;
+  const itemOk = (it: ItemDraft) => {
+    const unit = getUnitConfig(it.article);
+    const quantity = unit ? Math.max(1, Number(it.quantity) || 1) : 1;
+    const limits = getPriceLimits(it.article, it.dimension, null, quantity, promoMode);
+    return !!it.article && (unit ? Number(it.quantity) > 0 : !!it.dimension)
+      && (!!ARTICLES[it.article]?.noColor || !!it.color) && !!it.amount && Number(it.amount) > 0
+      && isAmountWithinLimits(Number(it.amount), limits);
+  };
 
   const create = useMutation({
     mutationFn: () => fn({
@@ -385,7 +406,7 @@ function NewSupplierPickupDialog() {
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Nouveau retrait</DialogTitle></DialogHeader>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
-          <PickupItemForm item={main} onChange={setMain} />
+          <PickupItemForm item={main} onChange={setMain} promoMode={promoMode} />
           {!second ? (
             <Button type="button" variant="outline" className="w-full rounded-xl"
               onClick={() => setSecond(emptyItem())}>
@@ -400,7 +421,7 @@ function NewSupplierPickupDialog() {
                   <X className="w-4 h-4" />
                 </Button>
               </div>
-              <PickupItemForm item={second} onChange={setSecond} />
+              <PickupItemForm item={second} onChange={setSecond} promoMode={promoMode} />
             </div>
           )}
           {second && !third && (
@@ -417,7 +438,7 @@ function NewSupplierPickupDialog() {
                   <X className="w-4 h-4" />
                 </Button>
               </div>
-              <PickupItemForm item={third} onChange={setThird} />
+              <PickupItemForm item={third} onChange={setThird} promoMode={promoMode} />
             </div>
           )}
           <p className="text-[11px] text-muted-foreground text-center italic">

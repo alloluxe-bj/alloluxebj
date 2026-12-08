@@ -14,8 +14,8 @@ import {
   ARTICLES, COLORS, STATUS_META, fmtMoney, formatAmount, getArticleLabel,
   computeAssistantGain, getGainRange, getPriceLimits, waLink, RECEIPT_WHATSAPP_MESSAGE,
   getTvModelOptions, CUSTOM_CATEGORIES, ISSUE_REASON_LABELS, getUnitConfig, computeProfit,
-  getColorOptions,
-  type SaleStatus,
+  getColorOptions, isAmountWithinLimits,
+  type PromoMode, type SaleStatus,
 } from "@/lib/config";
 import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
 import { useHolidayPromo } from "@/components/HolidayPromo";
@@ -359,10 +359,10 @@ function CancelButton({ id, isAssistant }: { id: string; isAssistant: boolean })
 }
 
 function ItemForm({
-  item, onChange, isAdmin, isAssistant, customs,
+  item, onChange, isAdmin, isAssistant, customs, promoMode,
 }: {
   item: ItemDraft; onChange: (it: ItemDraft) => void;
-  isAdmin: boolean; isAssistant: boolean; customs: any[];
+  isAdmin: boolean; isAssistant: boolean; customs: any[]; promoMode: PromoMode;
 }) {
   const isTv = item.article === "television";
   const noColor = !!ARTICLES[item.article]?.noColor;
@@ -378,6 +378,8 @@ function ItemForm({
     ? computeAssistantGain(item.article, item.dimension, amt, item.tv_model, qty) : 0;
   const previewProfit = canPrice && amt > 0
     ? computeProfit(item.article, item.dimension, amt, item.tv_model, qty) : 0;
+  const priceLimits = getPriceLimits(item.article, item.dimension, item.tv_model || null, qty, promoMode);
+  const unitLimits = unit ? getPriceLimits(item.article, item.dimension, item.tv_model || null, 1, promoMode) : null;
 
 
   return (
@@ -400,9 +402,9 @@ function ItemForm({
             value={item.quantity || ""}
             onChange={(e) => onChange({ ...item, quantity: e.target.value })} />
           <p className="text-[11px] text-muted-foreground">
-            {unit.maxPrice
-              ? `Prix autorisé : ${formatAmount(unit.minPrice)} – ${formatAmount(unit.maxPrice)} FCFA / ${unit.label}`
-              : `Prix minimum : ${formatAmount(unit.minPrice)} FCFA / ${unit.label}`}
+            {unitLimits && (unitLimits.max !== Number.MAX_SAFE_INTEGER
+              ? `Prix autorisé : ${formatAmount(unitLimits.min)} – ${formatAmount(unitLimits.max)} FCFA / ${unit.label}`
+              : `Prix minimum : ${formatAmount(unitLimits.min)} FCFA / ${unit.label}`)}
             {isAdmin ? ` · Achat : ${formatAmount(unit.buyPrice)} FCFA / ${unit.label}` : ""}
           </p>
         </div>
@@ -477,7 +479,9 @@ function ItemForm({
 
       <div className="space-y-1.5">
         <Label>Montant de vente (FCFA)</Label>
-        <Input type="number" min="0" value={item.amount}
+        <Input type="number" min={priceLimits?.min ?? 0}
+          max={priceLimits && priceLimits.max !== Number.MAX_SAFE_INTEGER ? priceLimits.max : undefined}
+          value={item.amount}
           onChange={(e) => onChange({ ...item, amount: e.target.value })} />
         <PriceGainHints
           article={item.article}
@@ -487,6 +491,7 @@ function ItemForm({
           amount={amt}
           isAssistant={isAssistant}
           currentGain={previewGain}
+          promoMode={promoMode}
         />
         {isAdmin && canPrice && amt > 0 && (
           <p className={`text-[11px] font-medium ${previewProfit >= 0 ? "text-profit" : "text-destructive"}`}>
@@ -500,19 +505,17 @@ function ItemForm({
 }
 
 function PriceGainHints({
-  article, dimension, tvModel, quantity, amount, isAssistant, currentGain,
+  article, dimension, tvModel, quantity, amount, isAssistant, currentGain, promoMode,
 }: {
   article: string; dimension: string; tvModel?: string; quantity?: number;
-  amount: number; isAssistant: boolean; currentGain: number;
+  amount: number; isAssistant: boolean; currentGain: number; promoMode: PromoMode;
 }) {
   const unit = getUnitConfig(article);
-  const { data: promo } = useHolidayPromo();
   if (!article || (!dimension && !unit)) return null;
-  const limits = getPriceLimits(article, dimension, tvModel || null, quantity ?? 1, promo?.active ? "on" : "off");
-  const gainRange = isAssistant && !unit ? getGainRange(article, dimension) : null;
+  const limits = getPriceLimits(article, dimension, tvModel || null, quantity ?? 1, promoMode);
+  const gainRange = isAssistant && !unit ? getGainRange(article, dimension, tvModel || null, promoMode) : null;
   const openEnded = !!limits && limits.max === Number.MAX_SAFE_INTEGER;
-  const outOfBounds = limits && amount > 0
-    && (amount < limits.min || (!openEnded && amount > limits.max));
+  const outOfBounds = amount > 0 && !isAmountWithinLimits(amount, limits);
   return (
     <div className="space-y-1 mt-1">
       {limits && (
@@ -574,6 +577,8 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
   const [assignedTo, setAssignedTo] = useState("");
   const [beneficiaryId, setBeneficiaryId] = useState<string>(""); // "" = default (self si assistant, aucun si admin)
   const [comment, setComment] = useState("");
+  const { data: promo } = useHolidayPromo();
+  const promoMode: PromoMode = promo?.active ? "on" : "off";
 
   const qc = useQueryClient();
   const fn = useServerFn(createSale);
@@ -670,6 +675,9 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
 
   const itemOk = (it: ItemDraft) => {
     if (!it.article || !it.amount) return false;
+    const quantity = getUnitConfig(it.article) ? Math.max(1, Number(it.quantity) || 1) : 1;
+    const limits = getPriceLimits(it.article, it.dimension, it.tv_model || null, quantity, promoMode);
+    if (!isAmountWithinLimits(Number(it.amount), limits)) return false;
     const hasColor = !!it.color?.trim() || !!it.colorImage;
     if (it.article === "television") return !!it.dimension && !!it.tv_model;
     if (ARTICLES[it.article]?.noColor) return !!it.dimension;
@@ -701,7 +709,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
                     </Button>
                   </div>
                 )}
-                <ItemForm item={it} onChange={(v) => setItemAt(i, v)}
+                <ItemForm item={it} onChange={(v) => setItemAt(i, v)} promoMode={promoMode}
                   isAdmin={isAdmin} isAssistant={isAssistant} customs={customs} />
               </div>
             ))}
@@ -934,6 +942,8 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
   const [date, setDate] = useState(sale.scheduled_delivery_date || "");
   const qc = useQueryClient();
   const fn = useServerFn(updateSale);
+  const { data: promo } = useHolidayPromo();
+  const promoMode: PromoMode = promo?.active ? "any" : "off";
 
   function payload(it: ItemDraft | null) {
     if (!it) return null;
@@ -965,7 +975,7 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Modifier la vente</DialogTitle></DialogHeader>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
-          <ItemForm item={main} onChange={setMain} isAdmin isAssistant={false} customs={[]} />
+          <ItemForm item={main} onChange={setMain} isAdmin isAssistant={false} customs={[]} promoMode={promoMode} />
           {second && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -974,7 +984,7 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
                   <X className="w-4 h-4" />
                 </Button>
               </div>
-              <ItemForm item={second} onChange={setSecond} isAdmin isAssistant={false} customs={[]} />
+              <ItemForm item={second} onChange={setSecond} isAdmin isAssistant={false} customs={[]} promoMode={promoMode} />
             </div>
           )}
           {third && (
@@ -985,7 +995,7 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
                   <X className="w-4 h-4" />
                 </Button>
               </div>
-              <ItemForm item={third} onChange={setThird} isAdmin isAssistant={false} customs={[]} />
+              <ItemForm item={third} onChange={setThird} isAdmin isAssistant={false} customs={[]} promoMode={promoMode} />
             </div>
           )}
           <div className="space-y-1.5">
