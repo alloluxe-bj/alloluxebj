@@ -3,7 +3,9 @@
 
 export type ArticleConfig = {
   label: string;
-  dimensions: { label: string; supplierPrice: number }[];
+  dimensions: { label: string; supplierPrice: number; promoOnly?: boolean }[];
+  /** Offre réservée à la promo tant qu'aucun tarif normal n'est confirmé. */
+  promoOnly?: boolean;
   noColor?: boolean;
   /** Article vendu à l'unité (quantité obligatoire, pas de dimension) */
   unit?: { label: string; minPrice: number; maxPrice?: number; buyPrice: number };
@@ -56,12 +58,25 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: '70"', supplierPrice: 0 },
     ],
   },
+  duo_luxe: {
+    label: "Duo luxe (pack)",
+    promoOnly: true,
+    dimensions: [
+      { label: "Pose TV 1m20 + Guéridon 70/55", supplierPrice: 28000 },
+      { label: "Pose TV 1m60 + Guéridon 90/60", supplierPrice: 38000 },
+    ],
+  },
   complet: {
     label: "Complet (pack)",
     dimensions: [
       { label: "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20", supplierPrice: 50000 },
       { label: "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20", supplierPrice: 55000 },
       { label: "Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m60", supplierPrice: 65000 },
+      { label: "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m60", supplierPrice: 58000, promoOnly: true },
+      { label: "Pose TV 1m60 + Guéridon 70/55 + Porte verre 1m20", supplierPrice: 52000, promoOnly: true },
+      { label: "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m60", supplierPrice: 53000, promoOnly: true },
+      { label: "Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m20", supplierPrice: 57000, promoOnly: true },
+      { label: "Pose TV 1m60 + Guéridon 70/55 + Porte verre 1m60", supplierPrice: 58000, promoOnly: true },
     ],
   },
   pose_tv_luxueux: {
@@ -247,8 +262,6 @@ const TV_PRICES: Record<string, Record<string, number>> = {
 // ============================================================
 export const HOLIDAY_PROMO_PRICES: Record<string, number> = {
   'ventilateur|Neon 16"|': 23900,
-  "pose_tv|1m20|": 18900,
-  "gueridon|1m10/60|": 33900,
   "woofer|DJACK 3.1|": 23900,
   "woofer|AILIPU 3.1 AC/DC|": 42900,
   'television|32"|LED': 53900,
@@ -257,11 +270,77 @@ export const HOLIDAY_PROMO_PRICES: Record<string, number> = {
   'television|45"|SMART': 89900,
   'television|50"|SMART': 102900,
   'television|70"|SMART': 149900,
+  "pose_tv|1m20|": 18900,
+  "pose_tv|1m60|": 24900,
+  "pose_tv_luxueux|1m20|": 23900,
+  "pose_tv_luxueux|1m60|": 28900,
+  "gueridon|70/55|": 18900,
+  "gueridon|90/60|": 24900,
+  "gueridon|1m10/60|": 33900,
+  "gueridon|Rond 2 en 1|": 23900,
+  "gueridon|Rond|": 8900,
+  "gueridon_luxueux|70/55|": 23900,
+  "gueridon_luxueux|90/60|": 28900,
+  "porte_verre|1m20|": 24900,
+  "porte_verre|1m60|": 29900,
+  "armoire|2 battants|": 73900,
+  "armoire|3 battants|": 114900,
+  "duo_luxe|Pose TV 1m20 + Guéridon 70/55|": 44900,
+  "duo_luxe|Pose TV 1m60 + Guéridon 90/60|": 54900,
+  "complet|Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20|": 59900,
+  "complet|Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20|": 69900,
+  "complet|Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m60|": 78900,
+  "complet|Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m60|": 72900,
+  "complet|Pose TV 1m60 + Guéridon 70/55 + Porte verre 1m20|": 61900,
+  "complet|Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m60|": 64900,
+  "complet|Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m20|": 71900,
+  "complet|Pose TV 1m60 + Guéridon 70/55 + Porte verre 1m60|": 72900,
 };
 
+const HOLIDAY_PROMO_GIFTS: Record<string, string> = {
+  "pose_tv|1m20|": "Fleur décorative",
+  "pose_tv|1m60|": "Diffuseur de senteur",
+  "pose_tv_luxueux|1m20|": "Fleur décorative",
+  "pose_tv_luxueux|1m60|": "Fleur décorative",
+  "gueridon|70/55|": "Fleur décorative",
+  "gueridon|90/60|": "Diffuseur de senteur",
+  "gueridon|1m10/60|": "Diffuseur de senteur",
+  "gueridon|Rond 2 en 1|": "Fleur décorative",
+  "gueridon|Rond|": "Fleur décorative",
+  "gueridon_luxueux|70/55|": "Fleur décorative",
+  "gueridon_luxueux|90/60|": "Fleur décorative",
+  "porte_verre|1m20|": "Diffuseur de senteur",
+  "porte_verre|1m60|": "Diffuseur de senteur",
+  "armoire|2 battants|": "Diffuseur de senteur",
+  "armoire|3 battants|": "Sapin de Noël",
+  "duo_luxe|Pose TV 1m20 + Guéridon 70/55|": "Diffuseur de senteur",
+  "duo_luxe|Pose TV 1m60 + Guéridon 90/60|": "Diffuseur de senteur",
+  "complet|Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20|": "Sapin de Noël",
+  "complet|Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20|": "Sapin de Noël",
+  "complet|Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m60|": "Sapin de Noël",
+  "complet|Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m60|": "Sapin de Noël",
+  "complet|Pose TV 1m60 + Guéridon 70/55 + Porte verre 1m20|": "Sapin de Noël",
+  "complet|Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m60|": "Sapin de Noël",
+  "complet|Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m20|": "Sapin de Noël",
+  "complet|Pose TV 1m60 + Guéridon 70/55 + Porte verre 1m60|": "Sapin de Noël",
+};
+
+function promoKey(article: string, dimension: string, tvModel?: string | null): string {
+  return `${article}|${dimension}|${article === "television" ? (tvModel || "") : ""}`;
+}
+
 export function getPromoPrice(article: string, dimension: string, tvModel?: string | null): number | null {
-  const key = `${article}|${dimension}|${article === "television" ? (tvModel || "") : ""}`;
-  return HOLIDAY_PROMO_PRICES[key] ?? null;
+  return HOLIDAY_PROMO_PRICES[promoKey(article, dimension, tvModel)] ?? null;
+}
+
+export function getPromoGift(article: string, dimension: string, tvModel?: string | null): string | null {
+  return HOLIDAY_PROMO_GIFTS[promoKey(article, dimension, tvModel)] ?? null;
+}
+
+/** Offre sans tarif normal confirmé : vente possible seulement pendant la promo. */
+export function isPromoOnly(article: string, dimension?: string): boolean {
+  const config = ARTICLES[article];
+  return !!config && (config.promoOnly === true || config.dimensions.some((d) => d.label === dimension && d.promoOnly));
 }
 
 /** "on" = promo active, "off" = prix normaux, "any" = l'un ou l'autre (modification d'une vente existante). */
