@@ -14,7 +14,7 @@ import {
   ARTICLES, COLORS, STATUS_META, fmtMoney, formatAmount, getArticleLabel,
   computeAssistantGain, getGainRange, getPriceLimits, waLink, RECEIPT_WHATSAPP_MESSAGE,
   getTvModelOptions, CUSTOM_CATEGORIES, ISSUE_REASON_LABELS, getUnitConfig, computeProfit,
-  getColorOptions, isAmountWithinLimits,
+  getColorOptions, isAmountWithinLimits, getPromoGift, isPromoOnly,
   type PromoMode, type SaleStatus,
 } from "@/lib/config";
 import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
@@ -380,7 +380,7 @@ function ItemForm({
     ? computeProfit(item.article, item.dimension, amt, item.tv_model, qty) : 0;
   const priceLimits = getPriceLimits(item.article, item.dimension, item.tv_model || null, qty, promoMode);
   const unitLimits = unit ? getPriceLimits(item.article, item.dimension, item.tv_model || null, 1, promoMode) : null;
-
+  const promoGift = promoMode === "on" ? getPromoGift(item.article, item.dimension, item.tv_model || null) : null;
 
   return (
     <div className="space-y-3 rounded-xl border p-3 bg-card">
@@ -390,7 +390,11 @@ function ItemForm({
           onChange({ ...item, article: v, dimension: "", color: "", tv_model: "", customId: "" })}>
           <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
           <SelectContent>
-            {Object.entries(ARTICLES).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}
+            {Object.entries(ARTICLES).map(([k, v]) => (
+              <SelectItem key={k} value={k} disabled={promoMode === "off" && !!v.promoOnly}>
+                {v.label}{v.promoOnly ? " · Promo uniquement" : ""}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
@@ -419,10 +423,11 @@ function ItemForm({
             <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
             <SelectContent>
               {dims.map((d) => (
-                <SelectItem key={d.label} value={d.label}>
+                <SelectItem key={d.label} value={d.label} disabled={promoMode === "off" && !!d.promoOnly}>
                   {isAdmin && !isTv && d.supplierPrice
                     ? `${d.label} · ${fmtMoney(d.supplierPrice)} (achat)`
                     : d.label}
+                  {d.promoOnly ? " · Promo uniquement" : ""}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -493,6 +498,7 @@ function ItemForm({
           currentGain={previewGain}
           promoMode={promoMode}
         />
+        {promoGift && <p className="text-[11px] font-medium text-primary">🎁 Cadeau offert : {promoGift}</p>}
         {isAdmin && canPrice && amt > 0 && (
           <p className={`text-[11px] font-medium ${previewProfit >= 0 ? "text-profit" : "text-destructive"}`}>
             🧮 Bénéfice : {fmtMoney(previewProfit)}
@@ -675,6 +681,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
 
   const itemOk = (it: ItemDraft) => {
     if (!it.article || !it.amount) return false;
+    if (promoMode === "off" && isPromoOnly(it.article, it.dimension)) return false;
     const quantity = getUnitConfig(it.article) ? Math.max(1, Number(it.quantity) || 1) : 1;
     const limits = getPriceLimits(it.article, it.dimension, it.tv_model || null, quantity, promoMode);
     if (!isAmountWithinLimits(Number(it.amount), limits)) return false;
@@ -942,8 +949,8 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
   const [date, setDate] = useState(sale.scheduled_delivery_date || "");
   const qc = useQueryClient();
   const fn = useServerFn(updateSale);
-  const { data: promo } = useHolidayPromo();
-  const promoMode: PromoMode = promo?.active ? "any" : "off";
+  // Le serveur accepte le tarif d'origine, normal ou promo, lors d'une modification.
+  const promoMode: PromoMode = "any";
 
   function payload(it: ItemDraft | null) {
     if (!it) return null;

@@ -7,7 +7,7 @@ import {
 } from "@/lib/sales.functions";
 import { getSupplierWeeklyTotal } from "@/lib/export.functions";
 import { getMe } from "@/lib/auth.functions";
-import { ARTICLES, COLORS, getUnitConfig, getColorOptions, fmtMoney, formatAmount, getPriceLimits, isAmountWithinLimits, STATUS_META, type PromoMode, type SaleStatus, waLink } from "@/lib/config";
+import { ARTICLES, COLORS, getUnitConfig, getColorOptions, fmtMoney, formatAmount, getPriceLimits, getPromoGift, isAmountWithinLimits, isPromoOnly, STATUS_META, type PromoMode, type SaleStatus, waLink } from "@/lib/config";
 import { useHolidayPromo } from "@/components/HolidayPromo";
 import { SaleChatDialog } from "@/components/SaleChatDialog";
 import { useSaleChatMeta, SaleChatButton, isInteractiveTarget } from "@/components/SaleChatIndicator";
@@ -296,6 +296,7 @@ function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChan
   const quantity = unit ? Math.max(1, Number(item.quantity) || 1) : 1;
   const limits = getPriceLimits(item.article, item.dimension, null, quantity, promoMode);
   const openEnded = !!limits && limits.max === Number.MAX_SAFE_INTEGER;
+  const promoGift = promoMode === "on" ? getPromoGift(item.article, item.dimension) : null;
   return (
     <div className="space-y-3 rounded-xl border p-3 bg-card">
       <div className="space-y-1.5">
@@ -304,7 +305,9 @@ function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChan
           <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
           <SelectContent>
             {Object.entries(ARTICLES).filter(([k]) => k !== "autre" && k !== "television").map(([k, v]) => (
-              <SelectItem key={k} value={k}>{v.label}</SelectItem>
+              <SelectItem key={k} value={k} disabled={promoMode === "off" && !!v.promoOnly}>
+                {v.label}{v.promoOnly ? " · Promo uniquement" : ""}
+              </SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -315,7 +318,11 @@ function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChan
           <Select value={item.dimension} onValueChange={(v) => onChange({ ...item, dimension: v })}>
             <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
             <SelectContent>
-              {dims.map((d) => <SelectItem key={d.label} value={d.label}>{d.label}</SelectItem>)}
+              {dims.map((d) => (
+                <SelectItem key={d.label} value={d.label} disabled={promoMode === "off" && !!d.promoOnly}>
+                  {d.label}{d.promoOnly ? " · Promo uniquement" : ""}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -345,6 +352,7 @@ function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChan
               : `💰 Prix autorisé : ${formatAmount(limits.min)}${limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA`}
           </p>
         )}
+        {promoGift && <p className="text-[11px] font-medium text-primary">🎁 Cadeau offert : {promoGift}</p>}
       </div>
     </div>
   );
@@ -374,6 +382,7 @@ function NewSupplierPickupDialog() {
     const quantity = unit ? Math.max(1, Number(it.quantity) || 1) : 1;
     const limits = getPriceLimits(it.article, it.dimension, null, quantity, promoMode);
     return !!it.article && (unit ? Number(it.quantity) > 0 : !!it.dimension)
+      && (promoMode !== "off" || !isPromoOnly(it.article, it.dimension))
       && (!!ARTICLES[it.article]?.noColor || !!it.color) && !!it.amount && Number(it.amount) > 0
       && isAmountWithinLimits(Number(it.amount), limits);
   };

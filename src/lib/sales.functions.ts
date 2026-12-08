@@ -3,7 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
   ARTICLES, getSupplierPrice, isoWeekNumber,
-  getPriceLimits, formatAmount, getArticleLabel, getUnitConfig, isAmountWithinLimits, type PromoMode,
+  getPriceLimits, formatAmount, getArticleLabel, getUnitConfig, isAmountWithinLimits, isPromoOnly, type PromoMode,
 } from "./config";
 
 
@@ -150,7 +150,10 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
     supplier_price = unit.buyPrice * quantity;
   } else if (article in ARTICLES) {
     supplier_price = getSupplierPrice(article, dimension);
-    if (!supplier_price) throw new Error(["woofer", "ventilateur"].includes(article) ? "Prix d’achat de cet article à confirmer avant la vente." : "Dimension invalide pour cet article.");
+    if (!supplier_price) {
+      const knownDimension = ARTICLES[article]?.dimensions.some((d) => d.label === dimension);
+      throw new Error(knownDimension ? "Prix d’achat de cet article à confirmer avant la vente." : "Dimension invalide pour cet article.");
+    }
   } else {
     throw new Error("Article invalide.");
   }
@@ -163,6 +166,10 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
     if (!color && !color_image) {
       throw new Error("Couleur obligatoire : indiquez un nom de couleur ou ajoutez une photo.");
     }
+  }
+
+  if (promo === "off" && isPromoOnly(article, dimension)) {
+    throw new Error("Cette offre pack est disponible uniquement pendant la promotion des fêtes.");
   }
 
   // V5 — price limits validation (skip for "autre" / catalogue libre)
