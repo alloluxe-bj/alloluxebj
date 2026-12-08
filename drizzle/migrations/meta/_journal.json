@@ -29,6 +29,13 @@
       "when": 1796725568112,
       "tag": "0003_scope_profile_catalog_and_private_file_access",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796725663173,
+      "tag": "0004_limit_settings_read_access",
+      "breakpoints": true
     }
   ]
 }
