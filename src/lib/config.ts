@@ -33,6 +33,7 @@ export const ARTICLES: Record<string, ArticleConfig> = {
     dimensions: [
       { label: "70/55", supplierPrice: 14000 },
       { label: "90/60", supplierPrice: 19000 },
+      { label: "1m10/60", supplierPrice: 25000 },
       { label: "Rond", supplierPrice: 6000 },
       { label: "Rond 2 en 1", supplierPrice: 20000 },
     ],
@@ -213,6 +214,7 @@ export const PRICE_LIMITS: Record<string, Record<string, PriceRange>> = {
   gueridon: {
     "70/55": { min: 20000, max: 20000 },
     "90/60": { min: 25000, max: 27000 },
+    "1m10/60": { min: 35000, max: 40000 },
     "Rond":  { min: 10000, max: 12000 },
     "Rond 2 en 1": { min: 25000, max: 30000 },
   },
@@ -245,6 +247,7 @@ const TV_PRICES: Record<string, Record<string, number>> = {
 // ============================================================
 export const HOLIDAY_PROMO_PRICES: Record<string, number> = {
   'ventilateur|Neon 16"|': 23900,
+  "gueridon|1m10/60|": 33900,
   "woofer|DJACK 3.1|": 23900,
   "woofer|AILIPU 3.1 AC/DC|": 42900,
   'television|32"|LED': 53900,
