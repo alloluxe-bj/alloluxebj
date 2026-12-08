@@ -6,6 +6,8 @@
 - [x] Interrupteur promo fêtes admin : état partagé, validation serveur, retour aux tarifs normaux sans toucher aux ventes existantes.
 - [x] Ventilateur : achat 20 000, normal 25 000, promo 23 900 FCFA.
 - [x] Woofer DJACK : achat 20 000, normal 25 000, promo 23 900 FCFA.
+- [x] Pose TV 1m20 : promo 18 900 FCFA.
+- [ ] Tarifs promo des autres articles (Pose TV 1m60, guéridons, porte verre, armoire, packs, luxueux…) : en attente de la liste du client.
 - [ ] TV 70 SMART : prix promo ajouté ; vente bloquée en attente des prix d’achat et normal.
 - [ ] Woofer AILIPU : prix promo ajouté ; vente bloquée en attente des prix d’achat et normal.
 - [ ] Tests connectés de création réelle, messagerie texte/vocale et activation promo : compte de test refusé ; aucun test connecté revendiqué.

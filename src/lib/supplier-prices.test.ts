@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { computeAssistantGain, computeProfit, getPriceLimits, getSupplierPrice, isAmountWithinLimits } from "./config";
+import { computeAssistantGain, computeProfit, getPriceLimits, getPromoPrice, getSupplierPrice, isAmountWithinLimits } from "./config";
 
 describe("Prix d’achat confirmés le 8 décembre 2026", () => {
   const cases = [
@@ -19,7 +19,11 @@ describe("Prix d’achat confirmés le 8 décembre 2026", () => {
       assert.equal(computeProfit(article, dimension, min), min - purchase);
       assert.equal(computeAssistantGain(article, dimension, min), Math.round((min - purchase) * 0.4));
       assert.deepEqual(getPriceLimits(article, dimension), { min, max });
-      assert.deepEqual(getPriceLimits(article, dimension, null, 1, "on"), { min, max });
+      const promoPrice = getPromoPrice(article, dimension);
+      assert.deepEqual(
+        getPriceLimits(article, dimension, null, 1, "on"),
+        promoPrice == null ? { min, max } : { min: promoPrice, max: promoPrice },
+      );
     });
   }
 });
@@ -47,5 +51,17 @@ describe("Guéridon 1m10/60 ajouté le 8 décembre 2026", () => {
     assert.ok(isAmountWithinLimits(33900, getPriceLimits(article, dimension, null, 1, "any")!));
     assert.ok(isAmountWithinLimits(35000, getPriceLimits(article, dimension, null, 1, "any")!));
     assert.ok(!isAmountWithinLimits(34000, getPriceLimits(article, dimension, null, 1, "on")!));
+  });
+});
+describe("Pose TV 1m20 — promo des fêtes", () => {
+  it("18 900 imposé quand la promo est active, 19 000 refusé", () => {
+    const on = getPriceLimits("pose_tv", "1m20", null, 1, "on");
+    assert.deepEqual(on, { min: 18900, max: 18900 });
+    assert.ok(isAmountWithinLimits(18900, on));
+    assert.ok(!isAmountWithinLimits(19000, on));
+    assert.equal(computeProfit("pose_tv", "1m20", 18900), 4900);
+  });
+  it("promo désactivée : retour à 19 000", () => {
+    assert.deepEqual(getPriceLimits("pose_tv", "1m20", null, 1, "off"), { min: 19000, max: 19000 });
   });
 });

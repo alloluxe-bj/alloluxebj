@@ -247,6 +247,7 @@ const TV_PRICES: Record<string, Record<string, number>> = {
 // ============================================================
 export const HOLIDAY_PROMO_PRICES: Record<string, number> = {
   'ventilateur|Neon 16"|': 23900,
+  "pose_tv|1m20|": 18900,
   "gueridon|1m10/60|": 33900,
   "woofer|DJACK 3.1|": 23900,
   "woofer|AILIPU 3.1 AC/DC|": 42900,
