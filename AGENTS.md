@@ -3,3 +3,5 @@
 - Sale conversation membership must revalidate the current beneficiary/assigned driver or admin/supervisor role at the database boundary; historical participant rows alone never authorize access.
 - Shared promotions live in app_settings with authenticated reads and admin-only writes; creation validates the persisted state on the server, not browser storage.
 - Never infer a missing purchase price for new catalogue entries; block their sale until the user confirms it, to preserve gain calculations.
+- Validate gift promotional prices with isArticleAmountAllowed in forms and server handlers; min/max alone would admit forbidden intermediate amounts.
+- Derive promo_gift from the validated line amount and persist its snapshot in existing item JSON; deliveries must retain gift status when promotion settings or prices change.

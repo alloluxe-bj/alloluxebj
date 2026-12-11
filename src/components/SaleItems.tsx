@@ -1,4 +1,4 @@
-import { getArticleLabel, getUnitConfig } from "@/lib/config";
+import { getArticleLabel, getUnitConfig, type PromoGiftOutcome } from "@/lib/config";
 import { ArticleImage } from "@/components/ColorImageInput";
 
 export type SaleItemView = {
@@ -8,6 +8,7 @@ export type SaleItemView = {
   color_image?: string | null;
   tv_model?: string | null;
   quantity?: number | null;
+  promo_gift?: PromoGiftOutcome | null;
 };
 
 /** Normalise une vente en liste complète d'articles (principal + 2e + 3e + illimités). */
@@ -23,6 +24,7 @@ export function normalizeSaleItems(sale: any): SaleItemView[] {
     color_image: sale.color_image ?? mainMeta.color_image ?? null,
     tv_model: sale.tv_model,
     quantity: sale.quantity ?? mainMeta.quantity ?? null,
+    promo_gift: mainMeta.promo_gift ?? null,
   };
   const extras = [
     sale.second_item,
@@ -51,6 +53,13 @@ export function SaleItems({ sale }: { sale: any }) {
                 {it.tv_model ? ` (${it.tv_model})` : ""}
               </div>
               {it.color && <div className="text-xs text-muted-foreground">Couleur: {it.color}</div>}
+              {it.promo_gift && (
+                <div className="text-xs text-primary">
+                  {it.promo_gift.offered
+                    ? `🎁 Cadeau offert : ${it.promo_gift.gift}`
+                    : `Sans ${it.promo_gift.gift.toLowerCase()}`}
+                </div>
+              )}
             </div>
           </div>
         );

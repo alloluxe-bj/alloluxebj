@@ -4,6 +4,7 @@ import {
   getPriceLimits,
   getPromoGift,
   getPromoGiftPricing,
+  getPromoGiftOutcome,
   isArticleAmountAllowed,
 } from "./config";
 
@@ -40,6 +41,9 @@ describe("Prix promo avec ou sans cadeau", () => {
     it(`${article} ${dimension} : ${withoutGift} sans cadeau ou ${withGift} avec cadeau uniquement`, () => {
       assert.equal(getPromoGift(article, dimension), gift);
       assert.deepEqual(getPromoGiftPricing(article, dimension), { gift, discount, withGift, withoutGift });
+      assert.deepEqual(getPromoGiftOutcome(withGift, article, dimension, null, 1, "on"), { gift, offered: true });
+      assert.deepEqual(getPromoGiftOutcome(withoutGift, article, dimension, null, 1, "on"), { gift, offered: false });
+      assert.equal(getPromoGiftOutcome(withoutGift + 1, article, dimension, null, 1, "on"), null);
       assert.deepEqual(getPriceLimits(article, dimension, null, 1, "on"), { min: withoutGift, max: withGift });
       assert.equal(isArticleAmountAllowed(withGift, article, dimension, null, 1, "on"), true);
       assert.equal(isArticleAmountAllowed(withoutGift, article, dimension, null, 1, "on"), true);
@@ -52,6 +56,7 @@ describe("Prix promo avec ou sans cadeau", () => {
   it("la promo désactivée refuse le tarif sans cadeau et conserve le prix normal", () => {
     assert.equal(isArticleAmountAllowed(18500, "pose_tv", "1m20", null, 1, "off"), false);
     assert.equal(isArticleAmountAllowed(19000, "pose_tv", "1m20", null, 1, "off"), true);
+    assert.equal(getPromoGiftOutcome(18900, "pose_tv", "1m20", null, 1, "off"), null);
   });
 
   it("la modification accepte les deux promos et le tarif normal, mais aucun montant intermédiaire", () => {

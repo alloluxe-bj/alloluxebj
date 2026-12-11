@@ -371,6 +371,21 @@ export function getPromoGiftPricing(
   };
 }
 
+export type PromoGiftOutcome = { gift: string; offered: boolean };
+
+/** Snapshot derived only from an exact promotional amount, never a client flag. */
+export function getPromoGiftOutcome(
+  amount: number, article: string, dimension: string,
+  tvModel?: string | null, quantity = 1, promo: PromoMode = "off",
+): PromoGiftOutcome | null {
+  if (promo === "off") return null;
+  const pricing = getPromoGiftPricing(article, dimension, tvModel, quantity);
+  if (!pricing) return null;
+  if (amount === pricing.withGift) return { gift: pricing.gift, offered: true };
+  if (amount === pricing.withoutGift) return { gift: pricing.gift, offered: false };
+  return null;
+}
+
 /** Offre sans tarif normal confirmé : vente possible seulement pendant la promo. */
 export function isPromoOnly(article: string, dimension?: string): boolean {
   const config = ARTICLES[article];

@@ -3,7 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
   ARTICLES, getSupplierPrice, isoWeekNumber,
-  getPriceLimits, getPromoGiftPricing, formatAmount, getArticleLabel, getUnitConfig, isArticleAmountAllowed, isPromoOnly, type PromoMode,
+  getPriceLimits, getPromoGiftPricing, getPromoGiftOutcome, formatAmount, getArticleLabel, getUnitConfig, isArticleAmountAllowed, isPromoOnly, type PromoMode,
 } from "./config";
 
 
@@ -215,6 +215,7 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
     article, dimension, color, color_image, tv_model, amount: input.amount,
     quantity,
     supplier_price, profit, assistant_gain, custom_name,
+    promo_gift: getPromoGiftOutcome(input.amount, article, dimension, tv_model, quantity, promo),
   };
 }
 
@@ -321,8 +322,8 @@ export const createSale = createServerFn({ method: "POST" })
       scheduled_delivery_date: scheduled,
       delivery_time: data.delivery_time || null,
       status, week_number, created_by: userId,
-      items: (main.custom_name || main.color_image || main.quantity > 1)
-        ? { custom_name: main.custom_name, quantity: main.quantity, color_image: main.color_image }
+      items: (main.custom_name || main.color_image || main.quantity > 1 || main.promo_gift)
+        ? { custom_name: main.custom_name, quantity: main.quantity, color_image: main.color_image, promo_gift: main.promo_gift }
         : null,
 
       second_item: second ? toItemJson(second) : null,
@@ -434,8 +435,8 @@ export const createSupplierPickup = createServerFn({ method: "POST" })
       created_by: userId,
       created_by_role: "supplier",
       created_by_name: supplierName,
-      items: (main.custom_name || main.color_image || main.quantity > 1)
-        ? { custom_name: main.custom_name, quantity: main.quantity, color_image: main.color_image }
+      items: (main.custom_name || main.color_image || main.quantity > 1 || main.promo_gift)
+        ? { custom_name: main.custom_name, quantity: main.quantity, color_image: main.color_image, promo_gift: main.promo_gift }
         : null,
       second_item: second ? toItemJson(second) : null,
       third_item: third ? toItemJson(third) : null,
@@ -498,6 +499,7 @@ function toItemJson(it: ReturnType<typeof resolveItem>) {
     amount: it.amount, supplier_price: it.supplier_price,
     profit: it.profit,
     assistant_gain: it.assistant_gain, custom_name: it.custom_name,
+    promo_gift: it.promo_gift,
   };
 }
 
@@ -527,9 +529,9 @@ export const updateSale = createServerFn({ method: "POST" })
       patch.dimension = main.dimension;
       patch.color = main.color ?? "—";
       patch.tv_model = main.tv_model;
-      if (main.custom_name || main.color_image || main.quantity > 1) {
-        patch.items = { custom_name: main.custom_name, quantity: main.quantity, color_image: main.color_image };
-      }
+      patch.items = (main.custom_name || main.color_image || main.quantity > 1 || main.promo_gift)
+        ? { custom_name: main.custom_name, quantity: main.quantity, color_image: main.color_image, promo_gift: main.promo_gift }
+        : null;
       totalAmount += main.amount;
       totalSupplier += main.supplier_price;
     }

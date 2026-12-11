@@ -9,7 +9,7 @@
 - [x] Pose TV 1m20 : promo 18 900 FCFA.
 - [x] Tarifs promo des autres articles et packs : liste complète, Duo luxe 1/2 et Complets 4 à 8, cadeaux et bornes testés.
 - [x] Nouveaux packs : coûts d’achat confirmés des Duos 1/2 et Complets 4 à 8 appliqués ; bénéfices et gains testés.
-- [ ] Vente promo avec ou sans cadeau : deux seuls montants autorisés pour les articles seuls, les Duos et les Complets ; déduction du cadeau selon le montant.
+- [x] Vente promo avec ou sans cadeau : deux seuls montants autorisés pour les articles seuls, les Duos et les Complets ; déduction du cadeau selon le montant et indication conservée pour les livraisons ; 119 tests réussis.
 - [ ] Tarifs normaux des Duos et Complets 4 à 8 : en attente de réponse (promo uniquement).
 - [ ] TV 70 SMART : prix promo ajouté ; vente bloquée en attente des prix d’achat et normal.
 - [ ] Woofer AILIPU : prix promo ajouté ; vente bloquée en attente des prix d’achat et normal.
