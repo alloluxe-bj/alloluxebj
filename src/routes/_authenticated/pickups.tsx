@@ -7,7 +7,7 @@ import {
 } from "@/lib/sales.functions";
 import { getSupplierWeeklyTotal } from "@/lib/export.functions";
 import { getMe } from "@/lib/auth.functions";
-import { ARTICLES, COLORS, getUnitConfig, getColorOptions, fmtMoney, formatAmount, getPriceLimits, getPromoGift, isAmountWithinLimits, isPromoOnly, STATUS_META, type PromoMode, type SaleStatus, waLink } from "@/lib/config";
+import { ARTICLES, COLORS, getUnitConfig, getColorOptions, fmtMoney, formatAmount, getPriceLimits, getPromoGift, getPromoGiftPricing, isArticleAmountAllowed, isPromoOnly, STATUS_META, type PromoMode, type SaleStatus, waLink } from "@/lib/config";
 import { useHolidayPromo } from "@/components/HolidayPromo";
 import { SaleChatDialog } from "@/components/SaleChatDialog";
 import { useSaleChatMeta, SaleChatButton, isInteractiveTarget } from "@/components/SaleChatIndicator";
@@ -297,6 +297,8 @@ function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChan
   const limits = getPriceLimits(item.article, item.dimension, null, quantity, promoMode);
   const openEnded = !!limits && limits.max === Number.MAX_SAFE_INTEGER;
   const promoGift = promoMode === "on" ? getPromoGift(item.article, item.dimension) : null;
+  const giftPricing = promoMode === "on" ? getPromoGiftPricing(item.article, item.dimension, null, quantity) : null;
+  const amount = Number(item.amount) || 0;
   return (
     <div className="space-y-3 rounded-xl border p-3 bg-card">
       <div className="space-y-1.5">
@@ -346,13 +348,25 @@ function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChan
           inputMode="numeric" value={item.amount}
           onChange={(e) => onChange({ ...item, amount: e.target.value })} />
         {limits && (
-          <p className={`text-[11px] ${Number(item.amount) > 0 && !isAmountWithinLimits(Number(item.amount), limits) ? "text-destructive font-medium" : "text-muted-foreground"}`}>
-            {openEnded
-              ? `💰 Prix minimum : ${formatAmount(limits.min)} FCFA`
-              : `💰 Prix autorisé : ${formatAmount(limits.min)}${limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA`}
+          <p className={`text-[11px] ${amount > 0 && !isArticleAmountAllowed(amount, item.article, item.dimension, null, quantity, promoMode) ? "text-destructive font-medium" : "text-muted-foreground"}`}>
+            {giftPricing
+              ? `💰 Prix autorisés : ${formatAmount(giftPricing.withoutGift)} FCFA sans cadeau · ${formatAmount(giftPricing.withGift)} FCFA avec cadeau`
+              : openEnded
+                ? `💰 Prix minimum : ${formatAmount(limits.min)} FCFA`
+                : `💰 Prix autorisé : ${formatAmount(limits.min)}${limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA`}
           </p>
         )}
-        {promoGift && <p className="text-[11px] font-medium text-primary">🎁 Cadeau offert : {promoGift}</p>}
+        {giftPricing ? (
+          <p className="text-[11px] font-medium text-primary">
+            {amount === giftPricing.withGift
+              ? `🎁 Cadeau offert : ${giftPricing.gift}`
+              : amount === giftPricing.withoutGift
+                ? `🎁 Vente sans ${giftPricing.gift.toLowerCase()} · réduction de ${formatAmount(giftPricing.discount * quantity)} FCFA`
+                : `🎁 ${giftPricing.gift} · le montant saisi détermine si le cadeau est offert`}
+          </p>
+        ) : promoGift ? (
+          <p className="text-[11px] font-medium text-primary">🎁 Cadeau offert : {promoGift}</p>
+        ) : null}
       </div>
     </div>
   );
@@ -380,11 +394,10 @@ function NewSupplierPickupDialog() {
   const itemOk = (it: ItemDraft) => {
     const unit = getUnitConfig(it.article);
     const quantity = unit ? Math.max(1, Number(it.quantity) || 1) : 1;
-    const limits = getPriceLimits(it.article, it.dimension, null, quantity, promoMode);
     return !!it.article && (unit ? Number(it.quantity) > 0 : !!it.dimension)
       && (promoMode !== "off" || !isPromoOnly(it.article, it.dimension))
       && (!!ARTICLES[it.article]?.noColor || !!it.color) && !!it.amount && Number(it.amount) > 0
-      && isAmountWithinLimits(Number(it.amount), limits);
+      && isArticleAmountAllowed(Number(it.amount), it.article, it.dimension, null, quantity, promoMode);
   };
 
   const create = useMutation({

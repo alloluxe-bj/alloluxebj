@@ -3,7 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
   ARTICLES, getSupplierPrice, isoWeekNumber,
-  getPriceLimits, formatAmount, getArticleLabel, getUnitConfig, isAmountWithinLimits, isPromoOnly, type PromoMode,
+  getPriceLimits, getPromoGiftPricing, formatAmount, getArticleLabel, getUnitConfig, isArticleAmountAllowed, isPromoOnly, type PromoMode,
 } from "./config";
 
 
@@ -175,7 +175,8 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
   // V5 — price limits validation (skip for "autre" / catalogue libre)
   if (article !== "autre") {
     const limits = getPriceLimits(article, dimension, tv_model, quantity, promo);
-    if (limits && !isAmountWithinLimits(input.amount, limits)) {
+    const giftPricing = promo === "off" ? null : getPromoGiftPricing(article, dimension, tv_model, quantity);
+    if (limits && !isArticleAmountAllowed(input.amount, article, dimension, tv_model, quantity, promo)) {
       if (unit) {
         if (input.amount < limits.min) {
           throw new Error(
@@ -189,6 +190,13 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
             `maximum ${formatAmount(limits.max)} FCFA.`,
           );
         }
+      } else if (giftPricing) {
+        throw new Error(
+          `Montant invalide pour ${getArticleLabel(article)} ${dimension} — ` +
+          `${formatAmount(giftPricing.withoutGift)} FCFA sans cadeau ou ` +
+          `${formatAmount(giftPricing.withGift)} FCFA avec ${giftPricing.gift.toLowerCase()}` +
+          `${promo === "any" ? ", ou un prix normal autorisé" : ""}.`,
+        );
       } else {
         throw new Error(
           `Montant invalide pour ${getArticleLabel(article)} ${dimension}` +

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { computeAssistantGain, computeProfit, getPriceLimits, getPromoPrice, getSupplierPrice, isAmountWithinLimits } from "./config";
+import { computeAssistantGain, computeProfit, getPriceLimits, getPromoGiftPricing, getPromoPrice, getSupplierPrice, isArticleAmountAllowed } from "./config";
 
 describe("Prix d’achat confirmés le 8 décembre 2026", () => {
   const cases = [
@@ -20,9 +20,10 @@ describe("Prix d’achat confirmés le 8 décembre 2026", () => {
       assert.equal(computeAssistantGain(article, dimension, min), Math.round((min - purchase) * 0.4));
       assert.deepEqual(getPriceLimits(article, dimension), { min, max });
       const promoPrice = getPromoPrice(article, dimension);
+      const giftPricing = getPromoGiftPricing(article, dimension);
       assert.deepEqual(
         getPriceLimits(article, dimension, null, 1, "on"),
-        promoPrice == null ? { min, max } : { min: promoPrice, max: promoPrice },
+        promoPrice == null ? { min, max } : { min: giftPricing?.withoutGift ?? promoPrice, max: promoPrice },
       );
     });
   }
@@ -41,24 +42,26 @@ describe("Guéridon 1m10/60 ajouté le 8 décembre 2026", () => {
   });
 
   it("promo des fêtes : 33 900 imposé quand la promo est active", () => {
-    assert.deepEqual(getPriceLimits(article, dimension, null, 1, "on"), { min: 33900, max: 33900 });
+    assert.deepEqual(getPriceLimits(article, dimension, null, 1, "on"), { min: 33000, max: 33900 });
     assert.equal(computeProfit(article, dimension, 33900), 8900);
     assert.equal(computeAssistantGain(article, dimension, 33900), Math.round(8900 * 0.4));
   });
 
   it("mode « any » accepte le prix promo et le prix normal", () => {
-    assert.deepEqual(getPriceLimits(article, dimension, null, 1, "any"), { min: 33900, max: 40000 });
-    assert.ok(isAmountWithinLimits(33900, getPriceLimits(article, dimension, null, 1, "any")!));
-    assert.ok(isAmountWithinLimits(35000, getPriceLimits(article, dimension, null, 1, "any")!));
-    assert.ok(!isAmountWithinLimits(34000, getPriceLimits(article, dimension, null, 1, "on")!));
+    assert.deepEqual(getPriceLimits(article, dimension, null, 1, "any"), { min: 33000, max: 40000 });
+    assert.ok(isArticleAmountAllowed(33000, article, dimension, null, 1, "any"));
+    assert.ok(isArticleAmountAllowed(33900, article, dimension, null, 1, "any"));
+    assert.ok(isArticleAmountAllowed(35000, article, dimension, null, 1, "any"));
+    assert.ok(!isArticleAmountAllowed(34000, article, dimension, null, 1, "any"));
   });
 });
 describe("Pose TV 1m20 — promo des fêtes", () => {
   it("18 900 imposé quand la promo est active, 19 000 refusé", () => {
     const on = getPriceLimits("pose_tv", "1m20", null, 1, "on");
-    assert.deepEqual(on, { min: 18900, max: 18900 });
-    assert.ok(isAmountWithinLimits(18900, on));
-    assert.ok(!isAmountWithinLimits(19000, on));
+    assert.deepEqual(on, { min: 18500, max: 18900 });
+    assert.ok(isArticleAmountAllowed(18500, "pose_tv", "1m20", null, 1, "on"));
+    assert.ok(isArticleAmountAllowed(18900, "pose_tv", "1m20", null, 1, "on"));
+    assert.ok(!isArticleAmountAllowed(19000, "pose_tv", "1m20", null, 1, "on"));
     assert.equal(computeProfit("pose_tv", "1m20", 18900), 4900);
   });
   it("promo désactivée : retour à 19 000", () => {

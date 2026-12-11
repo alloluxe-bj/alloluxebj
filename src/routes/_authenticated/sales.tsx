@@ -14,7 +14,7 @@ import {
   ARTICLES, COLORS, STATUS_META, fmtMoney, formatAmount, getArticleLabel,
   computeAssistantGain, getGainRange, getPriceLimits, waLink, RECEIPT_WHATSAPP_MESSAGE,
   getTvModelOptions, CUSTOM_CATEGORIES, ISSUE_REASON_LABELS, getUnitConfig, computeProfit,
-  getColorOptions, isAmountWithinLimits, getPromoGift, isPromoOnly,
+  getColorOptions, getPromoGift, getPromoGiftPricing, isArticleAmountAllowed, isPromoOnly,
   type PromoMode, type SaleStatus,
 } from "@/lib/config";
 import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
@@ -381,6 +381,9 @@ function ItemForm({
   const priceLimits = getPriceLimits(item.article, item.dimension, item.tv_model || null, qty, promoMode);
   const unitLimits = unit ? getPriceLimits(item.article, item.dimension, item.tv_model || null, 1, promoMode) : null;
   const promoGift = promoMode === "on" ? getPromoGift(item.article, item.dimension, item.tv_model || null) : null;
+  const giftPricing = promoMode === "on"
+    ? getPromoGiftPricing(item.article, item.dimension, item.tv_model || null, qty)
+    : null;
 
   return (
     <div className="space-y-3 rounded-xl border p-3 bg-card">
@@ -498,7 +501,17 @@ function ItemForm({
           currentGain={previewGain}
           promoMode={promoMode}
         />
-        {promoGift && <p className="text-[11px] font-medium text-primary">🎁 Cadeau offert : {promoGift}</p>}
+        {giftPricing ? (
+          <p className="text-[11px] font-medium text-primary">
+            {amt === giftPricing.withGift
+              ? `🎁 Cadeau offert : ${giftPricing.gift}`
+              : amt === giftPricing.withoutGift
+                ? `🎁 Vente sans ${giftPricing.gift.toLowerCase()} · réduction de ${formatAmount(giftPricing.discount * qty)} FCFA`
+                : `🎁 ${giftPricing.gift} · le montant saisi détermine si le cadeau est offert`}
+          </p>
+        ) : promoGift ? (
+          <p className="text-[11px] font-medium text-primary">🎁 Cadeau offert : {promoGift}</p>
+        ) : null}
         {isAdmin && canPrice && amt > 0 && (
           <p className={`text-[11px] font-medium ${previewProfit >= 0 ? "text-profit" : "text-destructive"}`}>
             🧮 Bénéfice : {fmtMoney(previewProfit)}
@@ -520,15 +533,20 @@ function PriceGainHints({
   if (!article || (!dimension && !unit)) return null;
   const limits = getPriceLimits(article, dimension, tvModel || null, quantity ?? 1, promoMode);
   const gainRange = isAssistant && !unit ? getGainRange(article, dimension, tvModel || null, promoMode) : null;
+  const giftPricing = promoMode === "on"
+    ? getPromoGiftPricing(article, dimension, tvModel || null, quantity ?? 1)
+    : null;
   const openEnded = !!limits && limits.max === Number.MAX_SAFE_INTEGER;
-  const outOfBounds = amount > 0 && !isAmountWithinLimits(amount, limits);
+  const outOfBounds = amount > 0 && !isArticleAmountAllowed(amount, article, dimension, tvModel || null, quantity ?? 1, promoMode);
   return (
     <div className="space-y-1 mt-1">
       {limits && (
         <p className={`text-[11px] ${outOfBounds ? "text-destructive font-medium" : "text-muted-foreground"}`}>
-          {openEnded
-            ? `💰 Prix minimum: ${formatAmount(limits.min)} FCFA`
-            : `💰 Prix autorisé: ${formatAmount(limits.min)}${limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA`}
+          {giftPricing
+            ? `💰 Prix autorisés : ${formatAmount(giftPricing.withoutGift)} FCFA sans cadeau · ${formatAmount(giftPricing.withGift)} FCFA avec cadeau`
+            : openEnded
+              ? `💰 Prix minimum: ${formatAmount(limits.min)} FCFA`
+              : `💰 Prix autorisé: ${formatAmount(limits.min)}${limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA`}
         </p>
       )}
       {isAssistant && unit && amount > 0 && (
@@ -683,8 +701,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
     if (!it.article || !it.amount) return false;
     if (promoMode === "off" && isPromoOnly(it.article, it.dimension)) return false;
     const quantity = getUnitConfig(it.article) ? Math.max(1, Number(it.quantity) || 1) : 1;
-    const limits = getPriceLimits(it.article, it.dimension, it.tv_model || null, quantity, promoMode);
-    if (!isAmountWithinLimits(Number(it.amount), limits)) return false;
+    if (!isArticleAmountAllowed(Number(it.amount), it.article, it.dimension, it.tv_model || null, quantity, promoMode)) return false;
     const hasColor = !!it.color?.trim() || !!it.colorImage;
     if (it.article === "television") return !!it.dimension && !!it.tv_model;
     if (ARTICLES[it.article]?.noColor) return !!it.dimension;

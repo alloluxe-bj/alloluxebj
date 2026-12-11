@@ -5,11 +5,12 @@ import {
   HOLIDAY_PROMO_PRICES,
   getPriceLimits,
   getPromoGift,
+  getPromoGiftPricing,
   getPromoPrice,
   getSupplierPrice,
   computeProfit,
   computeAssistantGain,
-  isAmountWithinLimits,
+  isArticleAmountAllowed,
   isPromoOnly,
 } from "./config";
 
@@ -24,11 +25,11 @@ const promoCases = [
   ["television", '50"', "SMART", 102900, null],
   ["television", '70"', "SMART", 149900, null],
   ["pose_tv", "1m20", "", 18900, "Fleur décorative"],
-  ["pose_tv", "1m60", "", 24900, "Diffuseur de senteur"],
+  ["pose_tv", "1m60", "", 24900, "Fleur décorative"],
   ["pose_tv_luxueux", "1m20", "", 23900, "Fleur décorative"],
   ["pose_tv_luxueux", "1m60", "", 28900, "Fleur décorative"],
   ["gueridon", "70/55", "", 18900, "Fleur décorative"],
-  ["gueridon", "90/60", "", 24900, "Diffuseur de senteur"],
+  ["gueridon", "90/60", "", 24900, "Fleur décorative"],
   ["gueridon", "1m10/60", "", 33900, "Diffuseur de senteur"],
   ["gueridon", "Rond 2 en 1", "", 23900, "Fleur décorative"],
   ["gueridon", "Rond", "", 8900, "Fleur décorative"],
@@ -58,11 +59,15 @@ describe("Promotion des fêtes — liste complète confirmée le 8 décembre 202
   for (const [article, dimension, model, price, gift] of promoCases) {
     it(`${article} ${dimension} ${model} : ${price} FCFA et cadeau ${gift ?? "aucun"}`, () => {
       const limits = getPriceLimits(article, dimension, model, 1, "on");
+      const giftPricing = getPromoGiftPricing(article, dimension, model);
       assert.equal(getPromoPrice(article, dimension, model), price);
-      assert.deepEqual(limits, { min: price, max: price });
-      assert.ok(isAmountWithinLimits(price, limits));
-      assert.ok(!isAmountWithinLimits(price - 1, limits));
-      assert.ok(!isAmountWithinLimits(price + 1, limits));
+      assert.deepEqual(limits, { min: giftPricing?.withoutGift ?? price, max: price });
+      assert.ok(isArticleAmountAllowed(price, article, dimension, model, 1, "on"));
+      if (giftPricing) {
+        assert.ok(isArticleAmountAllowed(giftPricing.withoutGift, article, dimension, model, 1, "on"));
+      }
+      assert.ok(!isArticleAmountAllowed(price - 1, article, dimension, model, 1, "on"));
+      assert.ok(!isArticleAmountAllowed(price + 1, article, dimension, model, 1, "on"));
       assert.equal(getPromoGift(article, dimension, model), gift);
     });
   }
@@ -84,12 +89,14 @@ describe("Nouveaux packs promo", () => {
       assert.equal(getSupplierPrice(article, dimension), purchase);
       assert.equal(computeProfit(article, dimension, salePrice), profit);
       assert.equal(computeAssistantGain(article, dimension, salePrice), gain);
-      assert.deepEqual(getPriceLimits(article, dimension, null, 1, "on"), { min: salePrice, max: salePrice });
-      assert.ok(isAmountWithinLimits(salePrice, getPriceLimits(article, dimension, null, 1, "on")));
+      const giftPricing = getPromoGiftPricing(article, dimension);
+      assert.ok(giftPricing);
+      assert.deepEqual(getPriceLimits(article, dimension, null, 1, "on"), { min: giftPricing.withoutGift, max: salePrice });
+      assert.ok(isArticleAmountAllowed(salePrice, article, dimension, null, 1, "on"));
+      assert.ok(isArticleAmountAllowed(giftPricing.withoutGift, article, dimension, null, 1, "on"));
       assert.equal(isPromoOnly(article, dimension), true);
       assert.equal(getPriceLimits(article, dimension, null, 1, "off"), null);
-      const price = getPromoPrice(article, dimension);
-      assert.deepEqual(getPriceLimits(article, dimension, null, 1, "any"), { min: price, max: price });
+      assert.deepEqual(getPriceLimits(article, dimension, null, 1, "any"), { min: giftPricing.withoutGift, max: salePrice });
     });
   }
 

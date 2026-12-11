@@ -299,11 +299,11 @@ export const HOLIDAY_PROMO_PRICES: Record<string, number> = {
 
 const HOLIDAY_PROMO_GIFTS: Record<string, string> = {
   "pose_tv|1m20|": "Fleur décorative",
-  "pose_tv|1m60|": "Diffuseur de senteur",
+  "pose_tv|1m60|": "Fleur décorative",
   "pose_tv_luxueux|1m20|": "Fleur décorative",
   "pose_tv_luxueux|1m60|": "Fleur décorative",
   "gueridon|70/55|": "Fleur décorative",
-  "gueridon|90/60|": "Diffuseur de senteur",
+  "gueridon|90/60|": "Fleur décorative",
   "gueridon|1m10/60|": "Diffuseur de senteur",
   "gueridon|Rond 2 en 1|": "Fleur décorative",
   "gueridon|Rond|": "Fleur décorative",
@@ -337,6 +337,40 @@ export function getPromoGift(article: string, dimension: string, tvModel?: strin
   return HOLIDAY_PROMO_GIFTS[promoKey(article, dimension, tvModel)] ?? null;
 }
 
+const PROMO_GIFT_DISCOUNTS: Record<string, number> = {
+  "Fleur décorative": 400,
+  "Diffuseur de senteur": 900,
+  "Sapin de Noël": 1000,
+};
+
+export type PromoGiftPricing = {
+  gift: string;
+  /** Réduction par article, en FCFA. */
+  discount: number;
+  withGift: number;
+  withoutGift: number;
+};
+
+/** Deux prix promo possibles : le cadeau est déduit du montant total saisi. */
+export function getPromoGiftPricing(
+  article: string,
+  dimension: string,
+  tvModel?: string | null,
+  quantity: number = 1,
+): PromoGiftPricing | null {
+  const gift = getPromoGift(article, dimension, tvModel);
+  const unitPrice = getPromoPrice(article, dimension, tvModel);
+  const discount = gift ? PROMO_GIFT_DISCOUNTS[gift] : undefined;
+  if (!gift || unitPrice == null || discount == null) return null;
+  const q = Math.max(1, Number(quantity) || 1);
+  return {
+    gift,
+    discount,
+    withGift: unitPrice * q,
+    withoutGift: (unitPrice - discount) * q,
+  };
+}
+
 /** Offre sans tarif normal confirmé : vente possible seulement pendant la promo. */
 export function isPromoOnly(article: string, dimension?: string): boolean {
   const config = ARTICLES[article];
@@ -356,10 +390,13 @@ export function getPriceLimits(
   if (promo !== "off") {
     const p = getPromoPrice(article, dimension, tvModel);
     if (p != null) {
-      if (promo === "on") return { min: p, max: p };
+      const giftPricing = getPromoGiftPricing(article, dimension, tvModel, quantity ?? 1);
+      const promoMin = giftPricing?.withoutGift ?? p;
+      const promoMax = giftPricing?.withGift ?? p;
+      if (promo === "on") return { min: promoMin, max: promoMax };
       const normal = getPriceLimits(article, dimension, tvModel, quantity, "off");
-      if (!normal) return { min: p, max: p };
-      return { min: Math.min(p, normal.min), max: Math.max(p, normal.max) };
+      if (!normal) return { min: promoMin, max: promoMax };
+      return { min: Math.min(promoMin, normal.min), max: Math.max(promoMax, normal.max) };
     }
   }
   if (article === "television") {
@@ -459,10 +496,34 @@ export function computeProfit(
   return amount - getSupplierPrice(article, dimension, tvModel, quantity);
 }
 
-/** Une seule règle de validation pour le formulaire et le serveur. */
+/** Validation d'une plage continue de prix. */
 export function isAmountWithinLimits(amount: number, limits: PriceRange | null): boolean {
   if (!limits) return true;
   return amount >= limits.min && (limits.max === Number.MAX_SAFE_INTEGER || amount <= limits.max);
+}
+
+/**
+ * Validation partagée formulaire/serveur. Pendant la promo, un article avec
+ * cadeau accepte exactement deux montants, jamais les valeurs intermédiaires.
+ */
+export function isArticleAmountAllowed(
+  amount: number,
+  article: string,
+  dimension: string,
+  tvModel?: string | null,
+  quantity: number = 1,
+  promo: PromoMode = "off",
+): boolean {
+  const limits = getPriceLimits(article, dimension, tvModel, quantity, promo);
+  if (!limits) return true;
+  const giftPricing = promo === "off" ? null : getPromoGiftPricing(article, dimension, tvModel, quantity);
+  if (!giftPricing) return isAmountWithinLimits(amount, limits);
+
+  const promoAllowed = amount === giftPricing.withGift || amount === giftPricing.withoutGift;
+  if (promo === "on") return promoAllowed;
+
+  const normalLimits = getPriceLimits(article, dimension, tvModel, quantity, "off");
+  return promoAllowed || (!!normalLimits && isAmountWithinLimits(amount, normalLimits));
 }
 
 // Range of possible gains for a given article+dimension (UX helper)
