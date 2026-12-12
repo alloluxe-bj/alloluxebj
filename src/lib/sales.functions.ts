@@ -47,6 +47,10 @@ async function logHistory(supabase: any, userId: string, entry: {
 function stripItem(it: any, keepGain = false): any {
   if (!it || typeof it !== "object") return it;
   const { supplier_price, assistant_gain, profit, ...rest } = it;
+  if (!keepGain && rest.promo_gift) {
+    const { purchase_price, ...gift } = rest.promo_gift;
+    rest.promo_gift = gift;
+  }
   return keepGain ? { ...rest, assistant_gain } : rest;
 }
 
@@ -60,6 +64,7 @@ function sanitizeSaleForRole(row: any, role: Role | null, userId?: string): any 
     supplier_price: null,
     assistant_gain: keepGain ? (assistant_gain ?? 0) : null,
     total_profit: null,
+    items: rest.items ? stripItem(rest.items, keepGain) : rest.items,
     second_item: rest.second_item ? stripItem(rest.second_item, keepGain) : null,
     third_item: rest.third_item ? stripItem(rest.third_item, keepGain) : null,
     extra_items: Array.isArray(rest.extra_items) ? rest.extra_items.map((i: any) => stripItem(i, keepGain)) : null,
@@ -184,24 +189,18 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
             `minimum ${formatAmount(limits.min)} FCFA.`,
           );
         }
-        if (unit.maxPrice && input.amount > limits.max) {
-          throw new Error(
-            `Montant trop élevé pour ${getArticleLabel(article)} (${quantity} ${unit.label}) — ` +
-            `maximum ${formatAmount(limits.max)} FCFA.`,
-          );
-        }
       } else if (giftPricing) {
         throw new Error(
           `Montant invalide pour ${getArticleLabel(article)} ${dimension} — ` +
-          `${formatAmount(giftPricing.withoutGift)} FCFA sans cadeau ou ` +
+          `minimum ${formatAmount(limits.min)} FCFA ; cadeau dès ` +
           `${formatAmount(giftPricing.withGift)} FCFA avec ${giftPricing.gift.toLowerCase()}` +
           `${promo === "any" ? ", ou un prix normal autorisé" : ""}.`,
         );
       } else {
         throw new Error(
           `Montant invalide pour ${getArticleLabel(article)} ${dimension}` +
-          `${tv_model ? " " + tv_model : ""} — autorisé entre ` +
-          `${formatAmount(limits.min)} et ${formatAmount(limits.max)} FCFA.`,
+          `${tv_model ? " " + tv_model : ""} — minimum ` +
+          `${formatAmount(limits.min)} FCFA.`,
         );
       }
     }

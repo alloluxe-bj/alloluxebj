@@ -6,6 +6,8 @@ import {
   getPromoGiftPricing,
   getPromoGiftOutcome,
   isArticleAmountAllowed,
+  PROMO_GIFT_PURCHASE_PRICES,
+  getSaleGainBreakdown,
 } from "./config";
 
 const cases = [
@@ -38,18 +40,19 @@ const cases = [
 
 describe("Prix promo avec ou sans cadeau", () => {
   for (const [article, dimension, withGift, withoutGift, gift, discount] of cases) {
-    it(`${article} ${dimension} : ${withoutGift} sans cadeau ou ${withGift} avec cadeau uniquement`, () => {
+    it(`${article} ${dimension} : ${withoutGift} sans cadeau ou ${withGift} avec cadeau et montants supérieurs`, () => {
       assert.equal(getPromoGift(article, dimension), gift);
       assert.deepEqual(getPromoGiftPricing(article, dimension), { gift, discount, withGift, withoutGift });
-      assert.deepEqual(getPromoGiftOutcome(withGift, article, dimension, null, 1, "on"), { gift, offered: true });
-      assert.deepEqual(getPromoGiftOutcome(withoutGift, article, dimension, null, 1, "on"), { gift, offered: false });
-      assert.equal(getPromoGiftOutcome(withoutGift + 1, article, dimension, null, 1, "on"), null);
+      assert.deepEqual(getPromoGiftOutcome(withGift, article, dimension, null, 1, "on"), { gift, offered: true, purchase_price: PROMO_GIFT_PURCHASE_PRICES[gift] });
+      assert.deepEqual(getPromoGiftOutcome(withoutGift, article, dimension, null, 1, "on"), { gift, offered: false, purchase_price: PROMO_GIFT_PURCHASE_PRICES[gift] });
+      assert.equal(getPromoGiftOutcome(withoutGift + 1, article, dimension, null, 1, "on")?.offered, false);
+      assert.equal(getPromoGiftOutcome(withGift + 5000, article, dimension, null, 1, "on")?.offered, true);
       assert.deepEqual(getPriceLimits(article, dimension, null, 1, "on"), { min: withoutGift, max: withGift });
       assert.equal(isArticleAmountAllowed(withGift, article, dimension, null, 1, "on"), true);
       assert.equal(isArticleAmountAllowed(withoutGift, article, dimension, null, 1, "on"), true);
-      assert.equal(isArticleAmountAllowed(withGift + 1, article, dimension, null, 1, "on"), false);
+      assert.equal(isArticleAmountAllowed(withGift + 1, article, dimension, null, 1, "on"), true);
       assert.equal(isArticleAmountAllowed(withoutGift - 1, article, dimension, null, 1, "on"), false);
-      assert.equal(isArticleAmountAllowed(withoutGift + 1, article, dimension, null, 1, "on"), false);
+      assert.equal(isArticleAmountAllowed(withoutGift + 1, article, dimension, null, 1, "on"), true);
     });
   }
 
@@ -59,21 +62,21 @@ describe("Prix promo avec ou sans cadeau", () => {
     assert.equal(getPromoGiftOutcome(18900, "pose_tv", "1m20", null, 1, "off"), null);
   });
 
-  it("la modification accepte les deux promos et le tarif normal, mais aucun montant intermédiaire", () => {
+  it("la modification accepte les deux promos et le tarif normal, et les montants supérieurs au minimum", () => {
     assert.equal(isArticleAmountAllowed(18500, "pose_tv", "1m20", null, 1, "any"), true);
     assert.equal(isArticleAmountAllowed(18900, "pose_tv", "1m20", null, 1, "any"), true);
     assert.equal(isArticleAmountAllowed(19000, "pose_tv", "1m20", null, 1, "any"), true);
-    assert.equal(isArticleAmountAllowed(18800, "pose_tv", "1m20", null, 1, "any"), false);
+    assert.equal(isArticleAmountAllowed(18800, "pose_tv", "1m20", null, 1, "any"), true);
   });
 
-  it("un pack promo uniquement refuse tout autre montant aussi en modification", () => {
+  it("un pack promo uniquement accepte les montants supérieurs aussi en modification", () => {
     const dimension = "Pose TV 1m20 + Guéridon 70/55";
-    assert.equal(isArticleAmountAllowed(44800, "duo_luxe", dimension, null, 1, "any"), false);
+    assert.equal(isArticleAmountAllowed(44800, "duo_luxe", dimension, null, 1, "any"), true);
     assert.equal(isArticleAmountAllowed(44000, "duo_luxe", dimension, null, 1, "any"), true);
     assert.equal(isArticleAmountAllowed(44900, "duo_luxe", dimension, null, 1, "any"), true);
   });
 
-  it("les articles sans cadeau gardent leur prix promo unique", () => {
+  it("les articles sans cadeau gardent leur prix promo comme minimum", () => {
     assert.equal(getPromoGiftPricing("television", '32"', "LED"), null);
     assert.equal(isArticleAmountAllowed(53900, "television", '32"', "LED", 1, "on"), true);
     assert.equal(isArticleAmountAllowed(53500, "television", '32"', "LED", 1, "on"), false);

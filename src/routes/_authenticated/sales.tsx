@@ -14,12 +14,13 @@ import {
   ARTICLES, COLORS, STATUS_META, fmtMoney, formatAmount, getArticleLabel,
   computeAssistantGain, getGainRange, getPriceLimits, waLink, RECEIPT_WHATSAPP_MESSAGE,
   getTvModelOptions, CUSTOM_CATEGORIES, ISSUE_REASON_LABELS, getUnitConfig, computeProfit,
-  getColorOptions, getPromoGift, getPromoGiftPricing, isArticleAmountAllowed, isPromoOnly,
+  getColorOptions, getPromoGift, getPromoGiftPricing, getPromoGiftOutcome, isArticleAmountAllowed, isPromoOnly,
   type PromoMode, type SaleStatus,
 } from "@/lib/config";
 import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
 import { useHolidayPromo } from "@/components/HolidayPromo";
-import { SaleItems } from "@/components/SaleItems";
+import { SaleItems, normalizeSaleItems } from "@/components/SaleItems";
+import { SaleGainBreakdown } from "@/components/SaleGainBreakdown";
 import { SaleChatDialog } from "@/components/SaleChatDialog";
 import { useSaleChatMeta, SaleChatButton, SaleChatAlert, isInteractiveTarget } from "@/components/SaleChatIndicator";
 
@@ -160,7 +161,7 @@ function SalesPage() {
         {filtered.map((s: any) => {
           const meta = STATUS_META[s.status as SaleStatus];
           const isDelivered = s.status === "livre" || s.status === "picked_up";
-          const profit = isDelivered && s.supplier_price != null
+          const profit = s.supplier_price != null
             ? Number(s.amount) - Number(s.supplier_price) - Number(s.assistant_gain || 0)
             : 0;
           return (
@@ -215,13 +216,11 @@ function SalesPage() {
                   {isAdmin && s.supplier_price != null && (
                     <div className="text-xs text-muted-foreground">Achat: {fmtMoney(Number(s.supplier_price))}</div>
                   )}
-                  {isAdmin && isDelivered && (
-                    <div className="text-xs text-profit font-medium mt-1">+{fmtMoney(profit)}</div>
+                  {isAdmin && s.supplier_price != null && (
+                    <SaleGainBreakdown totalGain={profit} items={normalizeSaleItems(s)} />
                   )}
-                  {isAssistant && s.assistant_gain != null && Number(s.assistant_gain) > 0 && (
-                    <div className="text-xs text-primary font-medium mt-1">
-                      🎁 Gain {isDelivered ? "" : "potentiel "}: {fmtMoney(Number(s.assistant_gain))}
-                    </div>
+                  {isAssistant && s.assistant_gain != null && (
+                    <SaleGainBreakdown totalGain={Number(s.assistant_gain)} items={normalizeSaleItems(s)} />
                   )}
                 </div>
               </div>
@@ -409,9 +408,7 @@ function ItemForm({
             value={item.quantity || ""}
             onChange={(e) => onChange({ ...item, quantity: e.target.value })} />
           <p className="text-[11px] text-muted-foreground">
-            {unitLimits && (unitLimits.max !== Number.MAX_SAFE_INTEGER
-              ? `Prix autorisé : ${formatAmount(unitLimits.min)} – ${formatAmount(unitLimits.max)} FCFA / ${unit.label}`
-              : `Prix minimum : ${formatAmount(unitLimits.min)} FCFA / ${unit.label}`)}
+            {unitLimits && `Prix minimum : ${formatAmount(unitLimits.min)} FCFA / ${unit.label} · sans plafond`}
             {isAdmin ? ` · Achat : ${formatAmount(unit.buyPrice)} FCFA / ${unit.label}` : ""}
           </p>
         </div>
@@ -488,7 +485,6 @@ function ItemForm({
       <div className="space-y-1.5">
         <Label>Montant de vente (FCFA)</Label>
         <Input type="number" min={priceLimits?.min ?? 0}
-          max={priceLimits && priceLimits.max !== Number.MAX_SAFE_INTEGER ? priceLimits.max : undefined}
           value={item.amount}
           onChange={(e) => onChange({ ...item, amount: e.target.value })} />
         <PriceGainHints
@@ -503,9 +499,9 @@ function ItemForm({
         />
         {giftPricing ? (
           <p className="text-[11px] font-medium text-primary">
-            {amt === giftPricing.withGift
+            {amt >= giftPricing.withGift
               ? `🎁 Cadeau offert : ${giftPricing.gift}`
-              : amt === giftPricing.withoutGift
+              : amt >= giftPricing.withoutGift
                 ? `🎁 Vente sans ${giftPricing.gift.toLowerCase()} · réduction de ${formatAmount(giftPricing.discount * qty)} FCFA`
                 : `🎁 ${giftPricing.gift} · le montant saisi détermine si le cadeau est offert`}
           </p>
@@ -543,10 +539,8 @@ function PriceGainHints({
       {limits && (
         <p className={`text-[11px] ${outOfBounds ? "text-destructive font-medium" : "text-muted-foreground"}`}>
           {giftPricing
-            ? `💰 Prix autorisés : ${formatAmount(giftPricing.withoutGift)} FCFA sans cadeau · ${formatAmount(giftPricing.withGift)} FCFA avec cadeau`
-            : openEnded
-              ? `💰 Prix minimum: ${formatAmount(limits.min)} FCFA`
-              : `💰 Prix autorisé: ${formatAmount(limits.min)}${limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA`}
+            ? `💰 Minimum : ${formatAmount(giftPricing.withoutGift)} FCFA · cadeau dès ${formatAmount(giftPricing.withGift)} FCFA · sans plafond`
+            : `💰 Prix minimum: ${formatAmount(limits.min)} FCFA · sans plafond`}
         </p>
       )}
       {isAssistant && unit && amount > 0 && (
@@ -556,7 +550,7 @@ function PriceGainHints({
       {isAssistant && gainRange && gainRange.max > 0 && (
         <>
           <p className="text-[11px] text-primary">
-            🎁 Gain min: {formatAmount(gainRange.min)} · max: {formatAmount(gainRange.max)} · actuel: <b>{formatAmount(currentGain)}</b> FCFA
+            🎁 Gain actuel: <b>{formatAmount(currentGain)}</b> FCFA · sans plafond
           </p>
           <p className="text-[10px] text-muted-foreground italic">👉 Plus tu vends cher, plus tu gagnes</p>
         </>
@@ -752,17 +746,15 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
               <span className="text-muted-foreground">Total vente</span>
               <b>{fmtMoney(totalAmount)}</b>
             </div>
-            {isAdmin && (
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Bénéfice total</span>
-                <b className={totalProfit >= 0 ? "text-profit" : "text-destructive"}>{fmtMoney(totalProfit)}</b>
-              </div>
-            )}
-            {isAssistant && (
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Votre gain potentiel</span>
-                <b className="text-profit">{fmtMoney(Math.round(Math.max(0, totalProfit) * 0.4))}</b>
-              </div>
+            {(isAdmin || isAssistant) && (
+              <SaleGainBreakdown
+                totalGain={isAssistant ? Math.round(Math.max(0, totalProfit) * 0.4) : totalProfit}
+                items={items.map((it) => ({
+                  quantity: Math.max(1, Number(it.quantity) || 1),
+                  promo_gift: getPromoGiftOutcome(Number(it.amount), it.article, it.dimension, it.tv_model,
+                    Math.max(1, Number(it.quantity) || 1), promoMode),
+                }))}
+              />
             )}
             <div className="space-y-1.5 pt-2">
               <Label>Commentaire (facultatif)</Label>

@@ -66,8 +66,8 @@ describe("Promotion des fêtes — liste complète confirmée le 8 décembre 202
       if (giftPricing) {
         assert.ok(isArticleAmountAllowed(giftPricing.withoutGift, article, dimension, model, 1, "on"));
       }
-      assert.ok(!isArticleAmountAllowed(price - 1, article, dimension, model, 1, "on"));
-      assert.ok(!isArticleAmountAllowed(price + 1, article, dimension, model, 1, "on"));
+      assert.ok(!isArticleAmountAllowed((giftPricing?.withoutGift ?? price) - 1, article, dimension, model, 1, "on"));
+      assert.ok(isArticleAmountAllowed(price + 1, article, dimension, model, 1, "on"));
       assert.equal(getPromoGift(article, dimension, model), gift);
     });
   }

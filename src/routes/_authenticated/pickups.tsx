@@ -344,23 +344,20 @@ function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChan
       <div className="space-y-1.5">
         <Label>Montant (FCFA)</Label>
         <Input type="number" min={limits?.min ?? 0}
-          max={limits && !openEnded ? limits.max : undefined}
           inputMode="numeric" value={item.amount}
           onChange={(e) => onChange({ ...item, amount: e.target.value })} />
         {limits && (
           <p className={`text-[11px] ${amount > 0 && !isArticleAmountAllowed(amount, item.article, item.dimension, null, quantity, promoMode) ? "text-destructive font-medium" : "text-muted-foreground"}`}>
             {giftPricing
-              ? `💰 Prix autorisés : ${formatAmount(giftPricing.withoutGift)} FCFA sans cadeau · ${formatAmount(giftPricing.withGift)} FCFA avec cadeau`
-              : openEnded
-                ? `💰 Prix minimum : ${formatAmount(limits.min)} FCFA`
-                : `💰 Prix autorisé : ${formatAmount(limits.min)}${limits.min !== limits.max ? ` – ${formatAmount(limits.max)}` : ""} FCFA`}
+              ? `💰 Minimum : ${formatAmount(giftPricing.withoutGift)} FCFA · cadeau dès ${formatAmount(giftPricing.withGift)} FCFA · sans plafond`
+              : `💰 Prix minimum : ${formatAmount(limits.min)} FCFA · sans plafond`}
           </p>
         )}
         {giftPricing ? (
           <p className="text-[11px] font-medium text-primary">
-            {amount === giftPricing.withGift
+            {amount >= giftPricing.withGift
               ? `🎁 Cadeau offert : ${giftPricing.gift}`
-              : amount === giftPricing.withoutGift
+              : amount >= giftPricing.withoutGift
                 ? `🎁 Vente sans ${giftPricing.gift.toLowerCase()} · réduction de ${formatAmount(giftPricing.discount * quantity)} FCFA`
                 : `🎁 ${giftPricing.gift} · le montant saisi détermine si le cadeau est offert`}
           </p>

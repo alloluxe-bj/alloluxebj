@@ -6,8 +6,8 @@ describe("Canapé", () => {
   it("bornes 140000 et 160000 incluses", () => {
     const limits = getPriceLimits("canape", "", null, 1);
     assert.deepEqual(limits, { min: 140000, max: 160000 });
-    for (const [amount, valid] of [[139999, false], [140000, true], [160000, true], [160001, false]] as const) {
-      assert.equal(Boolean(limits && amount >= limits.min && amount <= limits.max), valid);
+    for (const [amount, valid] of [[139999, false], [140000, true], [160000, true], [160001, true]] as const) {
+      assert.equal(isAmountWithinLimits(amount, limits), valid);
     }
   });
   it("achat 120000", () => assert.equal(getSupplierPrice("canape", "", null, 1), 120000));
@@ -28,12 +28,12 @@ describe("Promotion fêtes", () => {
       assert.deepEqual(limits, { min: price, max: price });
       assert.equal(isAmountWithinLimits(price, limits), true);
       assert.equal(isAmountWithinLimits(price - 1, limits), false);
-      assert.equal(isAmountWithinLimits(price + 1, limits), false);
+      assert.equal(isAmountWithinLimits(price + 1, limits), true);
     });
   }
-  it("le prix habituel est refusé pendant la promo du ventilateur", () => {
+  it("le prix habituel supérieur est accepté pendant la promo du ventilateur", () => {
     const limits = getPriceLimits("ventilateur", 'Neon 16"', null, 1, "on");
-    assert.equal(isAmountWithinLimits(25000, limits), false);
+    assert.equal(isAmountWithinLimits(25000, limits), true);
   });
   it("la modification existante accepte le prix normal ou promo", () => {
     const limits = getPriceLimits("ventilateur", 'Neon 16"', null, 1, "any");
