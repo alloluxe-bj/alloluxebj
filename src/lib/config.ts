@@ -403,17 +403,18 @@ export function getSaleGainBreakdown(totalGain: number, items: SaleGainItem[]) {
   return { totalGain, gifts, giftCost, netProfit: totalGain - giftCost };
 }
 
-/** Snapshot derived from the validated amount and gift threshold, never a client flag. */
+/** Validated gift snapshot: an explicit refusal overrides the eligible amount. */
 export function getPromoGiftOutcome(
   amount: number, article: string, dimension: string,
   tvModel?: string | null, quantity = 1, promo: PromoMode = "off",
+  giftOffered?: boolean,
 ): PromoGiftOutcome | null {
   if (promo === "off") return null;
   const pricing = getPromoGiftPricing(article, dimension, tvModel, quantity);
   if (!pricing || !Number.isFinite(amount) || amount < pricing.withoutGift) return null;
   return {
     gift: pricing.gift,
-    offered: amount >= pricing.withGift,
+    offered: amount >= pricing.withGift && giftOffered !== false,
     purchase_price: PROMO_GIFT_PURCHASE_PRICES[pricing.gift] ?? 0,
   };
 }

@@ -79,6 +79,7 @@ const itemSchema = z.object({
   color: z.string().trim().max(80).optional().nullable(),
   color_image: z.string().trim().max(600).optional().nullable(),
   amount: z.number().nonnegative(),
+  gift_offered: z.boolean().optional(),
   tv_model: z.string().optional().nullable(),
   quantity: z.number().int().positive().optional().nullable(),
   custom_name: z.string().optional().nullable(),
@@ -214,7 +215,7 @@ function resolveItem(input: z.infer<typeof itemSchema>, assistant: boolean, prom
     article, dimension, color, color_image, tv_model, amount: input.amount,
     quantity,
     supplier_price, profit, assistant_gain, custom_name,
-    promo_gift: getPromoGiftOutcome(input.amount, article, dimension, tv_model, quantity, promo),
+    promo_gift: getPromoGiftOutcome(input.amount, article, dimension, tv_model, quantity, promo, input.gift_offered),
   };
 }
 
@@ -520,6 +521,7 @@ export const updateSale = createServerFn({ method: "POST" })
         color: data.color ?? null,
         color_image: data.color_image ?? null,
         amount: data.amount, tv_model: data.tv_model ?? null,
+        gift_offered: data.gift_offered,
         quantity: data.quantity ?? null,
         custom_name: data.custom_name ?? null,
         custom_supplier_price: data.custom_supplier_price ?? null,

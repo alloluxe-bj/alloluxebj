@@ -1,3 +1,4 @@
+import { PromoGiftChoice } from "@/components/PromoGiftChoice";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/_authenticated/pickups")({
   component: PickupsPage,
 });
 
-type ItemDraft = { article: string; dimension: string; color: string; amount: string; quantity?: string };
+type ItemDraft = { article: string; dimension: string; color: string; amount: string; quantity?: string; gift_offered?: boolean };
 const emptyItem = (): ItemDraft => ({ article: "", dimension: "", color: "", amount: "" });
 
 function PickupsPage() {
@@ -296,14 +297,13 @@ function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChan
   const quantity = unit ? Math.max(1, Number(item.quantity) || 1) : 1;
   const limits = getPriceLimits(item.article, item.dimension, null, quantity, promoMode);
   const openEnded = !!limits && limits.max === Number.MAX_SAFE_INTEGER;
-  const promoGift = promoMode === "on" ? getPromoGift(item.article, item.dimension) : null;
   const giftPricing = promoMode === "on" ? getPromoGiftPricing(item.article, item.dimension, null, quantity) : null;
   const amount = Number(item.amount) || 0;
   return (
     <div className="space-y-3 rounded-xl border p-3 bg-card">
       <div className="space-y-1.5">
         <Label>Article</Label>
-        <Select value={item.article} onValueChange={(v) => onChange({ ...item, article: v, dimension: "", color: "" })}>
+        <Select value={item.article} onValueChange={(v) => onChange({ ...item, article: v, dimension: "", color: "", gift_offered: undefined })}>
           <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
           <SelectContent>
             {Object.entries(ARTICLES).filter(([k]) => k !== "autre" && k !== "television").map(([k, v]) => (
@@ -317,7 +317,7 @@ function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChan
       {item.article && !isTv && !unit && (
         <div className="space-y-1.5">
           <Label>Dimension</Label>
-          <Select value={item.dimension} onValueChange={(v) => onChange({ ...item, dimension: v })}>
+          <Select value={item.dimension} onValueChange={(v) => onChange({ ...item, dimension: v, gift_offered: undefined })}>
             <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
             <SelectContent>
               {dims.map((d) => (
@@ -353,17 +353,10 @@ function PickupItemForm({ item, onChange, promoMode }: { item: ItemDraft; onChan
               : `💰 Prix minimum : ${formatAmount(limits.min)} FCFA · sans plafond`}
           </p>
         )}
-        {giftPricing ? (
-          <p className="text-[11px] font-medium text-primary">
-            {amount >= giftPricing.withGift
-              ? `🎁 Cadeau offert : ${giftPricing.gift}`
-              : amount >= giftPricing.withoutGift
-                ? `🎁 Vente sans ${giftPricing.gift.toLowerCase()} · réduction de ${formatAmount(giftPricing.discount * quantity)} FCFA`
-                : `🎁 ${giftPricing.gift} · le montant saisi détermine si le cadeau est offert`}
-          </p>
-        ) : promoGift ? (
-          <p className="text-[11px] font-medium text-primary">🎁 Cadeau offert : {promoGift}</p>
-        ) : null}
+        {giftPricing && (
+          <PromoGiftChoice pricing={giftPricing} amount={amount} offered={item.gift_offered}
+            onChange={(offered) => onChange({ ...item, gift_offered: offered })} />
+        )}
       </div>
     </div>
   );
@@ -385,6 +378,7 @@ function NewSupplierPickupDialog() {
       dimension: it.dimension,
       color: it.color || null,
       amount: Number(it.amount),
+      gift_offered: it.gift_offered,
       quantity: getUnitConfig(it.article) ? Number(it.quantity) : undefined,
     };
   }

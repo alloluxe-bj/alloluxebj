@@ -14,12 +14,13 @@ import {
   ARTICLES, COLORS, STATUS_META, fmtMoney, formatAmount, getArticleLabel,
   computeAssistantGain, getGainRange, getPriceLimits, waLink, RECEIPT_WHATSAPP_MESSAGE,
   getTvModelOptions, CUSTOM_CATEGORIES, ISSUE_REASON_LABELS, getUnitConfig, computeProfit,
-  getColorOptions, getPromoGift, getPromoGiftPricing, getPromoGiftOutcome, isArticleAmountAllowed, isPromoOnly,
+  getColorOptions, getPromoGiftPricing, getPromoGiftOutcome, isArticleAmountAllowed, isPromoOnly,
   type PromoMode, type SaleStatus,
 } from "@/lib/config";
 import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
 import { useHolidayPromo } from "@/components/HolidayPromo";
 import { SaleItems, normalizeSaleItems } from "@/components/SaleItems";
+import { PromoGiftChoice } from "@/components/PromoGiftChoice";
 import { SaleGainBreakdown } from "@/components/SaleGainBreakdown";
 import { SaleChatDialog } from "@/components/SaleChatDialog";
 import { useSaleChatMeta, SaleChatButton, SaleChatAlert, isInteractiveTarget } from "@/components/SaleChatIndicator";
@@ -51,6 +52,7 @@ type ItemDraft = {
   tv_model?: string;
   quantity?: string;
   customId?: string;
+  gift_offered?: boolean;
 };
 
 function emptyItem(): ItemDraft {
@@ -379,8 +381,7 @@ function ItemForm({
     ? computeProfit(item.article, item.dimension, amt, item.tv_model, qty) : 0;
   const priceLimits = getPriceLimits(item.article, item.dimension, item.tv_model || null, qty, promoMode);
   const unitLimits = unit ? getPriceLimits(item.article, item.dimension, item.tv_model || null, 1, promoMode) : null;
-  const promoGift = promoMode === "on" ? getPromoGift(item.article, item.dimension, item.tv_model || null) : null;
-  const giftPricing = promoMode === "on"
+  const giftPricing = promoMode !== "off"
     ? getPromoGiftPricing(item.article, item.dimension, item.tv_model || null, qty)
     : null;
 
@@ -389,7 +390,7 @@ function ItemForm({
       <div className="space-y-1.5">
         <Label>Article</Label>
         <Select value={item.article} onValueChange={(v) =>
-          onChange({ ...item, article: v, dimension: "", color: "", tv_model: "", customId: "" })}>
+          onChange({ ...item, article: v, dimension: "", color: "", tv_model: "", customId: "", gift_offered: undefined })}>
           <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
           <SelectContent>
             {Object.entries(ARTICLES).map(([k, v]) => (
@@ -419,7 +420,7 @@ function ItemForm({
         <div className="space-y-1.5">
           <Label>Dimension</Label>
           <Select value={item.dimension} onValueChange={(v) =>
-            onChange({ ...item, dimension: v, tv_model: "" })}>
+            onChange({ ...item, dimension: v, tv_model: "", gift_offered: undefined })}>
             <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
             <SelectContent>
               {dims.map((d) => (
@@ -497,17 +498,10 @@ function ItemForm({
           currentGain={previewGain}
           promoMode={promoMode}
         />
-        {giftPricing ? (
-          <p className="text-[11px] font-medium text-primary">
-            {amt >= giftPricing.withGift
-              ? `🎁 Cadeau offert : ${giftPricing.gift}`
-              : amt >= giftPricing.withoutGift
-                ? `🎁 Vente sans ${giftPricing.gift.toLowerCase()} · réduction de ${formatAmount(giftPricing.discount * qty)} FCFA`
-                : `🎁 ${giftPricing.gift} · le montant saisi détermine si le cadeau est offert`}
-          </p>
-        ) : promoGift ? (
-          <p className="text-[11px] font-medium text-primary">🎁 Cadeau offert : {promoGift}</p>
-        ) : null}
+        {giftPricing && (
+          <PromoGiftChoice pricing={giftPricing} amount={amt} offered={item.gift_offered}
+            onChange={(offered) => onChange({ ...item, gift_offered: offered })} />
+        )}
         {isAdmin && canPrice && amt > 0 && (
           <p className={`text-[11px] font-medium ${previewProfit >= 0 ? "text-profit" : "text-destructive"}`}>
             🧮 Bénéfice : {fmtMoney(previewProfit)}
@@ -529,7 +523,7 @@ function PriceGainHints({
   if (!article || (!dimension && !unit)) return null;
   const limits = getPriceLimits(article, dimension, tvModel || null, quantity ?? 1, promoMode);
   const gainRange = isAssistant && !unit ? getGainRange(article, dimension, tvModel || null, promoMode) : null;
-  const giftPricing = promoMode === "on"
+  const giftPricing = promoMode !== "off"
     ? getPromoGiftPricing(article, dimension, tvModel || null, quantity ?? 1)
     : null;
   const openEnded = !!limits && limits.max === Number.MAX_SAFE_INTEGER;
@@ -630,6 +624,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
       color: it.color || null,
       color_image: it.colorImage || null,
       amount: Number(it.amount),
+      gift_offered: it.gift_offered,
     };
     if (getUnitConfig(it.article)) {
       payload.quantity = Math.max(1, Number(it.quantity) || 1);
@@ -754,7 +749,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
                   dimension: it.dimension,
                   quantity: Math.max(1, Number(it.quantity) || 1),
                   promo_gift: getPromoGiftOutcome(Number(it.amount), it.article, it.dimension, it.tv_model,
-                    Math.max(1, Number(it.quantity) || 1), promoMode),
+                    Math.max(1, Number(it.quantity) || 1), promoMode, it.gift_offered),
                 }))}
               />
             )}
@@ -945,16 +940,19 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
     article: sale.article, dimension: sale.dimension, color: sale.color || "",
     amount: String(mainAmount > 0 ? mainAmount : sale.amount),
     tv_model: sale.tv_model || "",
+    gift_offered: sale.items?.promo_gift?.offered,
   });
   const [second, setSecond] = useState<ItemDraft | null>(sale.second_item ? {
     article: sale.second_item.article, dimension: sale.second_item.dimension,
     color: sale.second_item.color || "", amount: String(sale.second_item.amount),
     tv_model: sale.second_item.tv_model || "",
+    gift_offered: sale.second_item.promo_gift?.offered,
   } : null);
   const [third, setThird] = useState<ItemDraft | null>(sale.third_item ? {
     article: sale.third_item.article, dimension: sale.third_item.dimension,
     color: sale.third_item.color || "", amount: String(sale.third_item.amount),
     tv_model: sale.third_item.tv_model || "",
+    gift_offered: sale.third_item.promo_gift?.offered,
   } : null);
   const [phone, setPhone] = useState(sale.client_phone);
   const [date, setDate] = useState(sale.scheduled_delivery_date || "");
@@ -969,6 +967,7 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
       article: it.article, dimension: it.dimension,
       color: it.article === "television" ? null : it.color,
       amount: Number(it.amount),
+      gift_offered: it.gift_offered,
       tv_model: it.tv_model || null,
     };
   }
