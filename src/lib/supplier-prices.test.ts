@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { computeAssistantGain, computeProfit, getPriceLimits, getPromoGiftPricing, getPromoPrice, getSupplierPrice, isArticleAmountAllowed } from "./config";
+import { ARTICLES, computeAssistantGain, computeProfit, getPriceLimits, getPromoGiftPricing, getPromoPrice, getSupplierPrice, isArticleAmountAllowed } from "./config";
 
 describe("Prix d’achat confirmés le 8 décembre 2026", () => {
   const cases = [
@@ -66,5 +66,25 @@ describe("Pose TV 1m20 — promo des fêtes", () => {
   });
   it("promo désactivée : retour à 19 000", () => {
     assert.deepEqual(getPriceLimits("pose_tv", "1m20", null, 1, "off"), { min: 19000, max: 19000 });
+  });
+});
+
+describe("Armoire 2 battants — achats confirmés et miroir", () => {
+  it("sans miroir : achat corrigé à 55 000 sans changer les tarifs de vente", () => {
+    assert.equal(getSupplierPrice("armoire", "2 battants"), 55000);
+    assert.equal(computeProfit("armoire", "2 battants", 73900), 18900);
+    assert.equal(computeAssistantGain("armoire", "2 battants", 73900), 7560);
+    assert.deepEqual(getPriceLimits("armoire", "2 battants"), { min: 70000, max: 90000 });
+  });
+  it("avec miroir : option disponible, achat 58 000 et références 75 000–80 000", () => {
+    assert.ok(ARTICLES["armoire"]?.dimensions.some((dimension) => dimension.label === "2 battants avec miroir"));
+    assert.equal(getSupplierPrice("armoire", "2 battants avec miroir"), 58000);
+    assert.deepEqual(getPriceLimits("armoire", "2 battants avec miroir"), { min: 75000, max: 80000 });
+    assert.equal(computeProfit("armoire", "2 battants avec miroir", 75000), 17000);
+    assert.equal(computeAssistantGain("armoire", "2 battants avec miroir", 80000), 8800);
+    for (const mode of ["off", "on", "any"] as const) {
+      assert.equal(isArticleAmountAllowed(74999, "armoire", "2 battants avec miroir", null, 1, mode), false);
+      for (const amount of [75000, 80000, 80100]) assert.ok(isArticleAmountAllowed(amount, "armoire", "2 battants avec miroir", null, 1, mode));
+    }
   });
 });

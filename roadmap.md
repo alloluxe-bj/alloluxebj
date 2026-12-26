@@ -1,4 +1,7 @@
 # Roadmap
+- [x] Détail des cadeaux : nombre et attribution par article, somme des coûts et bénéfice sur vente ; tests multi-articles et affichage contrôlé dans le navigateur, sans création connectée.
+- [x] Armoire 2 battants : achat 55 000 ; variante avec miroir achat 58 000, vente de référence 75 000–80 000. Sans prix promo communiqué pour le miroir, conserver son minimum normal à 75 000.
+- [x] Montants arrondis et monnaie laissée : 18 900 → 19 000 et 48 800 → 49 000 acceptés ; gains sur montants réels, minimums conservés et cadeaux selon les seuils par article.
 - [x] Mettre à jour les prix d’achat confirmés des dimensions existantes, sans changer les prix de vente ou les ventes historiques.
 - [x] Guéridon 1m10/60 : achat 25 000, vente 35 000–40 000, promo 33 900 FCFA.
 - [x] Discussion par vente : cartes ventes/livraisons/retraits, textes et vocaux, alertes livreur, compteurs individuels, accès sécurisés.

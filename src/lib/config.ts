@@ -26,7 +26,8 @@ export const ARTICLES: Record<string, ArticleConfig> = {
   armoire: {
     label: "Armoire",
     dimensions: [
-      { label: "2 battants", supplierPrice: 60000 },
+      { label: "2 battants", supplierPrice: 55000 },
+      { label: "2 battants avec miroir", supplierPrice: 58000 },
       { label: "3 battants", supplierPrice: 85000 },
     ],
   },
@@ -224,6 +225,7 @@ export const PRICE_LIMITS: Record<string, Record<string, PriceRange>> = {
   },
   armoire: {
     "2 battants": { min: 70000, max: 90000 },
+    "2 battants avec miroir": { min: 75000, max: 80000 },
     "3 battants": { min: 110000, max: 125000 },
   },
   gueridon: {
@@ -379,13 +381,23 @@ export const PROMO_GIFT_PURCHASE_PRICES: Record<string, number> = {
 
 export type PromoGiftOutcome = { gift: string; offered: boolean; purchase_price?: number };
 
+export type SaleGainItem = {
+  article?: string;
+  dimension?: string | null;
+  quantity?: number | null;
+  promo_gift?: PromoGiftOutcome | null;
+};
+
 /** Private breakdown; never replace the total gain used by reports. */
-export function getSaleGainBreakdown(totalGain: number, items: Array<{ quantity?: number | null; promo_gift?: PromoGiftOutcome | null }>) {
+export function getSaleGainBreakdown(totalGain: number, items: SaleGainItem[]) {
   const gifts = items.filter((item) => item.promo_gift?.offered).map((item) => {
     const gift = item.promo_gift!;
     const quantity = Math.max(1, Number(item.quantity) || 1);
     const unitCost = gift.purchase_price ?? PROMO_GIFT_PURCHASE_PRICES[gift.gift] ?? 0;
-    return { gift: gift.gift, quantity, unitCost, cost: unitCost * quantity };
+    const articleLabel = item.article
+      ? [getArticleLabel(item.article), item.dimension].filter(Boolean).join(" · ")
+      : null;
+    return { gift: gift.gift, quantity, unitCost, cost: unitCost * quantity, articleLabel };
   });
   const giftCost = gifts.reduce((sum, gift) => sum + gift.cost, 0);
   return { totalGain, gifts, giftCost, netProfit: totalGain - giftCost };

@@ -750,6 +750,8 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
               <SaleGainBreakdown
                 totalGain={isAssistant ? Math.round(Math.max(0, totalProfit) * 0.4) : totalProfit}
                 items={items.map((it) => ({
+                  article: it.article,
+                  dimension: it.dimension,
                   quantity: Math.max(1, Number(it.quantity) || 1),
                   promo_gift: getPromoGiftOutcome(Number(it.amount), it.article, it.dimension, it.tv_model,
                     Math.max(1, Number(it.quantity) || 1), promoMode),

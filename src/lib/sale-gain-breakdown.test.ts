@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { getPromoGiftOutcome, getSaleGainBreakdown, isArticleAmountAllowed } from "./config";
+import { computeProfit, getPromoGiftOutcome, getSaleGainBreakdown, isArticleAmountAllowed } from "./config";
+import { normalizeSaleItems } from "../components/SaleItems";
 
 describe("Répartition privée des gains", () => {
   for (const [gift, price] of [["Fleur décorative", 600], ["Diffuseur de senteur", 900], ["Sapin de Noël", 2000]] as const) {
@@ -48,5 +49,66 @@ describe("Répartition privée des gains", () => {
     for (const amount of [NaN, Infinity, -1, 0]) {
       assert.equal(isArticleAmountAllowed(amount, "pose_tv", "1m20", null, 1, "on"), false);
     }
+  });
+});
+
+describe("Chaque article contribue son propre cadeau", () => {
+  const pose = { article: "pose_tv", dimension: "1m20", amount: 18900 };
+  const gueridon = { article: "gueridon", dimension: "70/55", amount: 18900 };
+  const porte = { article: "porte_verre", dimension: "1m20", amount: 24900 };
+  const complet = { article: "complet", dimension: "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20", amount: 59900 };
+  const armoire = { article: "armoire", dimension: "3 battants", amount: 114900 };
+  const armoireDeux = { article: "armoire", dimension: "2 battants", amount: 73900 };
+  const cases = [
+    ["Pose TV + Porte verre", [pose, porte], ["Fleur décorative", "Diffuseur de senteur"], 1500],
+    ["Pose TV + Guéridon", [pose, gueridon], ["Fleur décorative", "Fleur décorative"], 1200],
+    ["Porte verre + Guéridon", [porte, gueridon], ["Diffuseur de senteur", "Fleur décorative"], 1500],
+    ["Complet + Pose TV", [complet, pose], ["Sapin de Noël", "Fleur décorative"], 2600],
+    ["Complet + Guéridon", [complet, gueridon], ["Sapin de Noël", "Fleur décorative"], 2600],
+    ["Complet + Porte verre", [complet, porte], ["Sapin de Noël", "Diffuseur de senteur"], 2900],
+    ["Armoire + Pose TV", [armoire, pose], ["Sapin de Noël", "Fleur décorative"], 2600],
+    ["Armoire + Guéridon", [armoire, gueridon], ["Sapin de Noël", "Fleur décorative"], 2600],
+    ["Armoire + Porte verre", [armoire, porte], ["Sapin de Noël", "Diffuseur de senteur"], 2900],
+    ["Armoire 2 battants + Pose TV", [armoireDeux, pose], ["Diffuseur de senteur", "Fleur décorative"], 1500],
+  ] as const;
+  for (const [label, lines, gifts, cost] of cases) {
+    it(label, () => {
+      const items = lines.map((line) => ({ ...line, promo_gift: getPromoGiftOutcome(line.amount, line.article, line.dimension, null, 1, "on") }));
+      const result = getSaleGainBreakdown(10000, items);
+      assert.deepEqual(result.gifts.map((gift) => gift.gift), gifts);
+      assert.equal(result.gifts.reduce((sum, gift) => sum + gift.quantity, 0), 2);
+      assert.equal(result.giftCost, cost);
+      assert.equal(result.netProfit, 10000 - cost);
+      assert.equal(result.totalGain, 10000);
+      assert.ok(result.gifts.every((gift) => gift.articleLabel));
+    });
+  }
+  it("le montant de chaque article décide du cadeau, indépendamment du total de vente", () => {
+    const result = getSaleGainBreakdown(10000, [
+      { ...pose, promo_gift: getPromoGiftOutcome(18500, pose.article, pose.dimension, null, 1, "on") },
+      { ...porte, promo_gift: getPromoGiftOutcome(30000, porte.article, porte.dimension, null, 1, "on") },
+    ]);
+    assert.equal(result.gifts.length, 1);
+    assert.equal(result.giftCost, 900);
+    assert.equal(result.netProfit, 9100);
+  });
+  it("inclut principal, deuxième, troisième et articles supplémentaires enregistrés", () => {
+    const withGift = (line: typeof pose) => ({ ...line, promo_gift: getPromoGiftOutcome(line.amount, line.article, line.dimension, null, 1, "on") });
+    const main = withGift(pose);
+    const sale = { ...main, items: { promo_gift: main.promo_gift }, second_item: withGift(gueridon), third_item: withGift(porte), extra_items: [withGift(complet)] };
+    const result = getSaleGainBreakdown(10000, normalizeSaleItems(sale));
+    assert.equal(result.gifts.length, 4);
+    assert.equal(result.giftCost, 4100);
+    assert.equal(result.netProfit, 5900);
+  });
+  it("monnaie laissée : 48 800 devient 49 000, gains calculés sur les montants réels", () => {
+    const lines = [{ article: "pose_tv", dimension: "1m20", amount: 19000 }, { article: "porte_verre", dimension: "1m60", amount: 30000 }];
+    assert.equal(lines.reduce((sum, line) => sum + line.amount, 0), 49000);
+    for (const line of lines) assert.ok(isArticleAmountAllowed(line.amount, line.article, line.dimension, null, 1, "on"));
+    const totalGain = lines.reduce((sum, line) => sum + computeProfit(line.article, line.dimension, line.amount), 0);
+    assert.equal(totalGain, 10000);
+    const result = getSaleGainBreakdown(totalGain, lines.map((line) => ({ ...line, promo_gift: getPromoGiftOutcome(line.amount, line.article, line.dimension, null, 1, "on") })));
+    assert.equal(result.giftCost, 1500);
+    assert.equal(result.netProfit, 8500);
   });
 });
