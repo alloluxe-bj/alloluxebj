@@ -94,3 +94,18 @@ describe("Armoire 2 battants — achats confirmés et miroir", () => {
     }
   });
 });
+
+describe("Complet 1 — achat corrigé le 27 décembre 2026", () => {
+  const article = "complet";
+  const dimension = "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20";
+
+  it("achat 47 000 au lieu de 50 000, sans changer les tarifs de vente", () => {
+    assert.equal(getSupplierPrice(article, dimension), 47000);
+    assert.equal(computeProfit(article, dimension, 60000), 13000);
+    assert.equal(computeAssistantGain(article, dimension, 60000), 5200);
+    assert.equal(computeProfit(article, dimension, 59900), 12900);
+    assert.equal(computeAssistantGain(article, dimension, 59900), 5160);
+    assert.deepEqual(getPriceLimits(article, dimension, null, 1, "off"), { min: 60000, max: 66000 });
+    assert.deepEqual(getPriceLimits(article, dimension, null, 1, "on"), { min: 58900, max: 59900 });
+  });
+});

@@ -70,7 +70,7 @@ export const ARTICLES: Record<string, ArticleConfig> = {
   complet: {
     label: "Complet (pack)",
     dimensions: [
-      { label: "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20", supplierPrice: 50000 },
+      { label: "Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20", supplierPrice: 47000 },
       { label: "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m20", supplierPrice: 55000 },
       { label: "Pose TV 1m60 + Guéridon 90/60 + Porte verre 1m60", supplierPrice: 65000 },
       { label: "Pose TV 1m20 + Guéridon 90/60 + Porte verre 1m60", supplierPrice: 58000, promoOnly: true },

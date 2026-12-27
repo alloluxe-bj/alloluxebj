@@ -1,5 +1,6 @@
 # Roadmap
 - [x] Guéridon rond : achat corrigé à 5 000 FCFA et tests de gain.
+- [x] Complet 1 (Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20) : achat corrigé à 47 000 FCFA, tarifs de vente et ventes historiques inchangés.
 - [x] Antidatage à la création : date de vente choisie, classement par date métier, tests et champ contrôlé dans le navigateur, sans création connectée.
 - [x] Case cadeau réellement offert par article : création, retrait, modification et calcul privé ; tests et contrôle visuel réalisés, sans vente connectée.
 - [x] Détail des cadeaux : nombre et attribution par article, somme des coûts et bénéfice sur vente ; tests multi-articles et affichage contrôlé dans le navigateur, sans création connectée.
