@@ -4,6 +4,29 @@ import { computeProfit, getPromoGiftOutcome, getSaleGainBreakdown, isArticleAmou
 import { normalizeSaleItems } from "../components/SaleItems";
 
 describe("Répartition privée des gains", () => {
+  it("prix avec cadeau ou supérieur, mais case décochée : aucune déduction", () => {
+    for (const amount of [18900, 19000, 25000]) {
+      const outcome = getPromoGiftOutcome(amount, "pose_tv", "1m20", null, 1, "on", false);
+      assert.equal(outcome?.offered, false);
+      const result = getSaleGainBreakdown(5000, [{ promo_gift: outcome }]);
+      assert.equal(result.giftCost, 0);
+      assert.equal(result.netProfit, 5000);
+    }
+  });
+  it("case cochée : coût du cadeau ; sous le seuil, aucun cadeau même avec un drapeau vrai", () => {
+    const offered = getPromoGiftOutcome(19000, "pose_tv", "1m20", null, 1, "on", true);
+    assert.equal(getSaleGainBreakdown(5000, [{ promo_gift: offered }]).giftCost, 600);
+    assert.equal(getPromoGiftOutcome(18500, "pose_tv", "1m20", null, 1, "on", true)?.offered, false);
+  });
+  it("choix indépendant par article, conservé dans le JSON de vente", () => {
+    const flower = getPromoGiftOutcome(19000, "pose_tv", "1m20", null, 1, "any", false);
+    const diffuser = getPromoGiftOutcome(30000, "porte_verre", "1m60", null, 1, "any", true);
+    const items = JSON.parse(JSON.stringify([{ promo_gift: flower }, { promo_gift: diffuser }]));
+    const result = getSaleGainBreakdown(10000, items);
+    assert.equal(result.gifts.length, 1);
+    assert.equal(result.giftCost, 900);
+    assert.equal(result.netProfit, 9100);
+  });
   for (const [gift, price] of [["Fleur décorative", 600], ["Diffuseur de senteur", 900], ["Sapin de Noël", 2000]] as const) {
     it(`${gift} : coût d’achat ${price}, distinct de la remise`, () => {
       const result = getSaleGainBreakdown(5000, [{ promo_gift: { gift, offered: true } }]);

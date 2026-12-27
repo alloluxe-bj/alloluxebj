@@ -8,7 +8,7 @@ import {
 } from "@/lib/sales.functions";
 import { getSupplierWeeklyTotal } from "@/lib/export.functions";
 import { getMe } from "@/lib/auth.functions";
-import { ARTICLES, COLORS, getUnitConfig, getColorOptions, fmtMoney, formatAmount, getPriceLimits, getPromoGift, getPromoGiftPricing, isArticleAmountAllowed, isPromoOnly, STATUS_META, type PromoMode, type SaleStatus, waLink } from "@/lib/config";
+import { ARTICLES, COLORS, getUnitConfig, getColorOptions, fmtMoney, formatAmount, getPriceLimits, getPromoGiftPricing, isArticleAmountAllowed, isPromoOnly, STATUS_META, type PromoMode, type SaleStatus, waLink } from "@/lib/config";
 import { useHolidayPromo } from "@/components/HolidayPromo";
 import { SaleChatDialog } from "@/components/SaleChatDialog";
 import { useSaleChatMeta, SaleChatButton, isInteractiveTarget } from "@/components/SaleChatIndicator";

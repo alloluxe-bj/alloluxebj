@@ -1,5 +1,7 @@
 # Roadmap
-- [ ] Case cadeau réellement offert par article : création, retrait, modification, sauvegarde et calcul privé ; tests et contrôle visuel.
+- [x] Guéridon rond : achat corrigé à 5 000 FCFA et tests de gain.
+- [x] Antidatage à la création : date de vente choisie, classement par date métier, tests et champ contrôlé dans le navigateur, sans création connectée.
+- [x] Case cadeau réellement offert par article : création, retrait, modification et calcul privé ; tests et contrôle visuel réalisés, sans vente connectée.
 - [x] Détail des cadeaux : nombre et attribution par article, somme des coûts et bénéfice sur vente ; tests multi-articles et affichage contrôlé dans le navigateur, sans création connectée.
 - [x] Armoire 2 battants : achat 55 000 ; variante avec miroir achat 58 000, vente de référence 75 000–80 000. Sans prix promo communiqué pour le miroir, conserver son minimum normal à 75 000.
 - [x] Montants arrondis et monnaie laissée : 18 900 → 19 000 et 48 800 → 49 000 acceptés ; gains sur montants réels, minimums conservés et cadeaux selon les seuils par article.

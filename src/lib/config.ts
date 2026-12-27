@@ -37,7 +37,7 @@ export const ARTICLES: Record<string, ArticleConfig> = {
       { label: "70/55", supplierPrice: 14000 },
       { label: "90/60", supplierPrice: 19000 },
       { label: "1m10/60", supplierPrice: 25000 },
-      { label: "Rond", supplierPrice: 6000 },
+      { label: "Rond", supplierPrice: 5000 },
       { label: "Rond 2 en 1", supplierPrice: 20000 },
     ],
   },

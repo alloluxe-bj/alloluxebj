@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { isValidSaleDate } from "./sale-date";
 import {
   ARTICLES, getSupplierPrice, isoWeekNumber,
   getPriceLimits, getPromoGiftPricing, getPromoGiftOutcome, formatAmount, getArticleLabel, getUnitConfig, isArticleAmountAllowed, isPromoOnly, type PromoMode,
@@ -99,7 +100,7 @@ const saleInput = itemSchema.extend({
   // Articles illimités (4e, 5e, …)
   extra_items: z.array(itemSchema).max(20).optional().nullable(),
   // Date métier (antidatage). Si absente, par défaut = aujourd'hui (côté DB).
-  sale_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  sale_date: z.string().refine(isValidSaleDate, "Date de vente invalide.").optional().nullable(),
   // V6 — agent bénéficiaire (points/gains attribués à cet assistant)
   beneficiary_id: z.string().uuid().optional().nullable(),
   // V7 — commentaire / précisions libres sur la commande
@@ -277,7 +278,7 @@ export const createSale = createServerFn({ method: "POST" })
     else if (is_pickup) status = "ready_for_pickup";
     else if (scheduled && scheduled > today) status = "programmee";
     else status = "discussion_delivery";
-    const week_number = isoWeekNumber(new Date());
+    const week_number = isoWeekNumber(new Date(`${data.sale_date || today}T12:00:00Z`));
 
     const assigned_to: string | null = (walk_in || is_pickup) ? null : (data.assigned_to ?? null);
     const is_unassigned = !walk_in && !is_pickup && !assigned_to;
@@ -614,7 +615,8 @@ export const listSales = createServerFn({ method: "GET" })
       const compact = term.replace(/\s+/g, "");
       q = q.or(`client_phone.ilike.%${term}%,sale_number.ilike.%${compact}%`);
     }
-    const { data: rows, error } = await q.order("created_at", { ascending: false }).limit(500);
+    const { data: rows, error } = await q.order("sale_date", { ascending: false })
+      .order("created_at", { ascending: false }).limit(500);
     if (error) throw new Error(error.message);
     return (rows ?? []).map((r: any) => sanitizeSaleForRole(r, role, userId));
   });

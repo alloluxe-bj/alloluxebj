@@ -70,6 +70,12 @@ describe("Pose TV 1m20 — promo des fêtes", () => {
 });
 
 describe("Armoire 2 battants — achats confirmés et miroir", () => {
+  it("guéridon rond : achat 5 000, gains sur le montant réel sans changer la vente", () => {
+    assert.equal(getSupplierPrice("gueridon", "Rond"), 5000);
+    assert.equal(computeProfit("gueridon", "Rond", 8900), 3900);
+    assert.equal(computeAssistantGain("gueridon", "Rond", 8900), 1560);
+    assert.deepEqual(getPriceLimits("gueridon", "Rond"), { min: 10000, max: 12000 });
+  });
   it("sans miroir : achat corrigé à 55 000 sans changer les tarifs de vente", () => {
     assert.equal(getSupplierPrice("armoire", "2 battants"), 55000);
     assert.equal(computeProfit("armoire", "2 battants", 73900), 18900);

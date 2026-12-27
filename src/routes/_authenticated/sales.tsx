@@ -21,6 +21,8 @@ import { ColorImageInput, ArticleImage } from "@/components/ColorImageInput";
 import { useHolidayPromo } from "@/components/HolidayPromo";
 import { SaleItems, normalizeSaleItems } from "@/components/SaleItems";
 import { PromoGiftChoice } from "@/components/PromoGiftChoice";
+import { SaleDateField } from "@/components/SaleDateField";
+import { getSaleBusinessDate } from "@/lib/sale-date";
 import { SaleGainBreakdown } from "@/components/SaleGainBreakdown";
 import { SaleChatDialog } from "@/components/SaleChatDialog";
 import { useSaleChatMeta, SaleChatButton, SaleChatAlert, isInteractiveTarget } from "@/components/SaleChatIndicator";
@@ -160,14 +162,20 @@ function SalesPage() {
       </div>
 
       <div className="space-y-3">
-        {filtered.map((s: any) => {
+        {filtered.map((s: any, index: number) => {
           const meta = STATUS_META[s.status as SaleStatus];
           const isDelivered = s.status === "livre" || s.status === "picked_up";
           const profit = s.supplier_price != null
             ? Number(s.amount) - Number(s.supplier_price) - Number(s.assistant_gain || 0)
             : 0;
           return (
-            <Card key={s.id} className="p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow cursor-pointer"
+            <div key={s.id}>
+            {(index === 0 || getSaleBusinessDate(filtered[index - 1]) !== getSaleBusinessDate(s)) && (
+              <h3 className="text-sm font-semibold text-muted-foreground py-2">
+                Ventes du {getSaleBusinessDate(s).split("-").reverse().join("/")}
+              </h3>
+            )}
+            <Card className="p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow cursor-pointer"
               onClick={(e) => { if (canChat && !isInteractiveTarget(e)) setChatSale({ id: s.id, number: s.sale_number }); }}>
               <div className="flex justify-between items-start gap-3">
                 <div className="flex-1 min-w-0">
@@ -280,6 +288,7 @@ function SalesPage() {
                 )}
               </div>
             </Card>
+            </div>
           );
         })}
         {filtered.length === 0 && <p className="text-center text-muted-foreground py-12 text-sm">Aucune vente.</p>}
@@ -583,6 +592,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
   // Articles illimités — le 1er est l'article principal
   const [items, setItems] = useState<ItemDraft[]>([emptyItem()]);
   const [phone, setPhone] = useState("+229");
+  const [saleDate, setSaleDate] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState(""); // HH:mm — optional delivery time
   const [walkIn, setWalkIn] = useState(false);
@@ -659,6 +669,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
       const [main, ...rest] = items;
       const data: any = {
         ...toPayload(main),
+        sale_date: saleDate || null,
         client_phone: phone,
         scheduled_delivery_date: walkIn ? null : (date || null),
         delivery_time: walkIn ? null : (time || null),
@@ -680,6 +691,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
       setOpen(false);
       setItems([emptyItem()]);
       setPhone("+229");
+      setSaleDate("");
       setDate(""); setTime(""); setAssignedTo(""); setWalkIn(false); setBeneficiaryId("");
       setComment("");
     },
@@ -708,6 +720,7 @@ function NewSaleDialog({ isAssistant, isAdmin }: { isAssistant: boolean; isAdmin
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Nouvelle vente</DialogTitle></DialogHeader>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+          <SaleDateField value={saleDate} onChange={setSaleDate} />
 
           {/* 1️⃣ ARTICLES */}
           <div className="space-y-3">
@@ -935,25 +948,37 @@ function CatalogAddForm({ onAdded }: { onAdded: () => void }) {
 function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
   const mainAmount = Number(sale.amount)
     - Number(sale.second_item?.amount ?? 0)
-    - Number(sale.third_item?.amount ?? 0);
+    - Number(sale.third_item?.amount ?? 0)
+    - (sale.extra_items ?? []).reduce((sum: number, it: any) => sum + Number(it.amount || 0), 0);
   const [main, setMain] = useState<ItemDraft>({
     article: sale.article, dimension: sale.dimension, color: sale.color || "",
     amount: String(mainAmount > 0 ? mainAmount : sale.amount),
     tv_model: sale.tv_model || "",
     gift_offered: sale.items?.promo_gift?.offered,
+    quantity: String(sale.items?.quantity || 1),
+    colorImage: sale.items?.color_image || null,
   });
   const [second, setSecond] = useState<ItemDraft | null>(sale.second_item ? {
     article: sale.second_item.article, dimension: sale.second_item.dimension,
     color: sale.second_item.color || "", amount: String(sale.second_item.amount),
     tv_model: sale.second_item.tv_model || "",
     gift_offered: sale.second_item.promo_gift?.offered,
+    quantity: String(sale.second_item.quantity || 1),
+    colorImage: sale.second_item.color_image || null,
   } : null);
   const [third, setThird] = useState<ItemDraft | null>(sale.third_item ? {
     article: sale.third_item.article, dimension: sale.third_item.dimension,
     color: sale.third_item.color || "", amount: String(sale.third_item.amount),
     tv_model: sale.third_item.tv_model || "",
     gift_offered: sale.third_item.promo_gift?.offered,
+    quantity: String(sale.third_item.quantity || 1),
+    colorImage: sale.third_item.color_image || null,
   } : null);
+  const [extras, setExtras] = useState<ItemDraft[]>((sale.extra_items ?? []).map((it: any) => ({
+    article: it.article, dimension: it.dimension, color: it.color || "",
+    colorImage: it.color_image || null, amount: String(it.amount), tv_model: it.tv_model || "",
+    quantity: String(it.quantity || 1), gift_offered: it.promo_gift?.offered,
+  })));
   const [phone, setPhone] = useState(sale.client_phone);
   const [date, setDate] = useState(sale.scheduled_delivery_date || "");
   const qc = useQueryClient();
@@ -969,6 +994,8 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
       amount: Number(it.amount),
       gift_offered: it.gift_offered,
       tv_model: it.tv_model || null,
+      quantity: Math.max(1, Number(it.quantity) || 1),
+      color_image: it.colorImage || null,
     };
   }
 
@@ -981,6 +1008,7 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
         scheduled_delivery_date: date || null,
         second_item: payload(second),
         third_item: payload(third),
+        extra_items: extras.map((it) => payload(it)!),
       },
     }),
     onSuccess: () => { qc.invalidateQueries(); toast.success("Vente modifiée"); onClose(); },
@@ -993,6 +1021,13 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
         <DialogHeader><DialogTitle>Modifier la vente</DialogTitle></DialogHeader>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
           <ItemForm item={main} onChange={setMain} isAdmin isAssistant={false} customs={[]} promoMode={promoMode} />
+          {extras.map((it, index) => (
+            <div key={index} className="space-y-2">
+              <Label>Article {index + 4}</Label>
+              <ItemForm item={it} onChange={(value) => setExtras((prev) => prev.map((old, i) => i === index ? value : old))}
+                isAdmin isAssistant={false} customs={[]} promoMode={promoMode} />
+            </div>
+          ))}
           {second && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
