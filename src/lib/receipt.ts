@@ -1,4 +1,3 @@
-
 // Client-side professional receipt PDF generator via jsPDF.
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -221,18 +220,298 @@ export function generateReportPdf(
   doc.save(`AlloLuxe_Point_${today}.pdf`);
 }
 
-// Supplier point PDFs.
-function ensurePdfSpace(doc: jsPDF, y: number, needed: number): number {
-  if (y + needed > doc.internal.pageSize.getHeight() - 15) {
-    doc.addPage();
-    return 20;
+// -----------------------------------------------------------------------------
+// Supplier point PDFs — présentation professionnelle.
+// -----------------------------------------------------------------------------
+
+const PDF_COLORS = {
+  navy: [23, 59, 120] as [number, number, number],
+  blue: [37, 99, 235] as [number, number, number],
+  light: [243, 245, 249] as [number, number, number],
+  green: [22, 131, 74] as [number, number, number],
+  red: [192, 57, 57] as [number, number, number],
+  text: [45, 55, 72] as [number, number, number],
+  muted: [115, 125, 140] as [number, number, number],
+  white: [255, 255, 255] as [number, number, number],
+};
+
+const SUPPLIER_LOGO_URL =
+  "https://res.cloudinary.com/ryqsipgc/image/upload/Alloluxe_logo.jpg";
+
+const PDF_MARGIN_LEFT = 12;
+const PDF_MARGIN_RIGHT = 12;
+const PDF_CONTENT_TOP = 43;
+const PDF_CONTENT_BOTTOM = 19;
+
+/**
+ * Charge le logo en Data URL.
+ * En cas d'erreur réseau ou CORS, le PDF reste générable sans logo.
+ */
+async function loadSupplierLogo(): Promise<{
+  data: string;
+  format: "JPEG" | "PNG" | "WEBP";
+} | null> {
+  try {
+    const response = await fetch(SUPPLIER_LOGO_URL, {
+      mode: "cors",
+      cache: "force-cache",
+    });
+
+    if (!response.ok) return null;
+
+    const blob = await response.blob();
+
+    if (!blob.type.startsWith("image/")) return null;
+
+    const data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          resolve(reader.result);
+        } else {
+          reject(new Error("Impossible de lire le logo."));
+        }
+      };
+      reader.onerror = () => reject(new Error("Erreur de lecture du logo."));
+      reader.readAsDataURL(blob);
+    });
+
+    let format: "JPEG" | "PNG" | "WEBP" = "JPEG";
+
+    if (blob.type === "image/png") format = "PNG";
+    if (blob.type === "image/webp") format = "WEBP";
+
+    return { data, format };
+  } catch {
+    // Le logo est facultatif : ne pas bloquer la génération du PDF.
+    return null;
   }
+}
+
+/**
+ * Formate une date de type YYYY-MM-DD sans décalage lié au fuseau horaire.
+ * Le format court est utilisé dans les tableaux pour préserver leur lisibilité.
+ */
+function formatPointDate(date: string): string {
+  if (!date) return "—";
+
+  const value = date.slice(0, 10);
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+  if (!match) return value;
+
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+/**
+ * Format long destiné à l'en-tête et à la période du rapport.
+ */
+function formatPointDateLong(date: string): string {
+  if (!date) return "—";
+
+  const value = date.slice(0, 10);
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+  if (!match) return value;
+
+  const [, year, month, day] = match;
+  const parsed = new Date(Number(year), Number(month) - 1, Number(day), 12);
+
+  return new Intl.DateTimeFormat("fr-FR", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    timeZone: "Africa/Porto-Novo",
+  }).format(parsed);
+}
+
+function formatGeneratedDate(): string {
+  return new Intl.DateTimeFormat("fr-FR", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Africa/Porto-Novo",
+  }).format(new Date());
+}
+
+/**
+ * Ajoute l'en-tête et le pied de page sur toutes les pages du rapport.
+ * Cette fonction est appelée après la création des tableaux afin que
+ * les marges réservées empêchent tout chevauchement avec leur contenu.
+ */
+function drawSupplierPdfPageChrome(
+  doc: jsPDF,
+  title: string,
+  periodLabel: string,
+  generatedLabel: string,
+  logo: { data: string; format: "JPEG" | "PNG" | "WEBP" } | null,
+) {
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const pageCount = doc.getNumberOfPages();
+
+  for (let page = 1; page <= pageCount; page++) {
+    doc.setPage(page);
+
+    // Bandeau supérieur.
+    if (logo) {
+      try {
+        const properties = doc.getImageProperties(logo.data);
+        const maxW = 25;
+        const maxH = 19;
+        const ratio = properties.width / properties.height;
+
+        let imageW = maxW;
+        let imageH = imageW / ratio;
+
+        if (imageH > maxH) {
+          imageH = maxH;
+          imageW = imageH * ratio;
+        }
+
+        doc.addImage(
+          logo.data,
+          logo.format,
+          PDF_MARGIN_LEFT,
+          7,
+          imageW,
+          imageH,
+        );
+      } catch {
+        // Le texte AllôLuxe reste présent si l'image ne peut pas être intégrée.
+      }
+    }
+
+    const textX = logo ? 41 : PDF_MARGIN_LEFT;
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.setTextColor(...PDF_COLORS.navy);
+    doc.text("AllôLuxe", textX, 12);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(...PDF_COLORS.text);
+    doc.text(title, textX, 19);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...PDF_COLORS.muted);
+
+    if (periodLabel) {
+      doc.text(periodLabel, textX, 25);
+      doc.text(`Généré le ${generatedLabel}`, textX, 30);
+    } else {
+      doc.text(`Généré le ${generatedLabel}`, textX, 25);
+    }
+
+    doc.setDrawColor(...PDF_COLORS.navy);
+    doc.setLineWidth(0.45);
+    doc.line(
+      PDF_MARGIN_LEFT,
+      34,
+      pageW - PDF_MARGIN_RIGHT,
+      34,
+    );
+
+    // Pied de page.
+    doc.setDrawColor(220, 225, 233);
+    doc.setLineWidth(0.25);
+    doc.line(
+      PDF_MARGIN_LEFT,
+      pageH - 13,
+      pageW - PDF_MARGIN_RIGHT,
+      pageH - 13,
+    );
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...PDF_COLORS.muted);
+
+    doc.text(
+      "Transport et ameublement — AllôLuxe",
+      PDF_MARGIN_LEFT,
+      pageH - 7,
+    );
+
+    doc.text(
+      `Page ${page} / ${pageCount}`,
+      pageW - PDF_MARGIN_RIGHT,
+      pageH - 7,
+      { align: "right" },
+    );
+  }
+}
+
+/**
+ * Évite de placer un titre de section isolé en bas de page.
+ */
+function ensurePdfSpace(
+  doc: jsPDF,
+  y: number,
+  needed: number,
+): number {
+  const pageH = doc.internal.pageSize.getHeight();
+
+  if (y + needed > pageH - PDF_CONTENT_BOTTOM) {
+    doc.addPage();
+    return PDF_CONTENT_TOP;
+  }
+
   return y;
 }
 
-function formatPointDate(date: string): string {
-  if (!date) return "—";
-  return new Date(`${date.slice(0, 10)}T12:00:00Z`).toLocaleDateString("fr-FR");
+/**
+ * Dessine un titre de section.
+ */
+function drawSupplierSectionTitle(
+  doc: jsPDF,
+  label: string,
+  y: number,
+): number {
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.setTextColor(...PDF_COLORS.navy);
+  doc.text(label, PDF_MARGIN_LEFT, y);
+
+  doc.setDrawColor(...PDF_COLORS.blue);
+  doc.setLineWidth(0.5);
+  doc.line(
+    PDF_MARGIN_LEFT,
+    y + 2,
+    PDF_MARGIN_LEFT + 22,
+    y + 2,
+  );
+
+  return y + 7;
+}
+
+/**
+ * Options communes de pagination des tableaux.
+ * Le titre de section est répété sur les pages de continuation.
+ */
+function getSupplierTablePageOptions(
+  doc: jsPDF,
+  sectionLabel: string,
+) {
+  return {
+    margin: {
+      top: PDF_CONTENT_TOP,
+      bottom: PDF_CONTENT_BOTTOM,
+      left: PDF_MARGIN_LEFT,
+      right: PDF_MARGIN_RIGHT,
+    },
+    willDrawPage: (data: any) => {
+      if (data.pageNumber > 1) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(10);
+        doc.setTextColor(...PDF_COLORS.navy);
+        doc.text(`${sectionLabel} (suite)`, PDF_MARGIN_LEFT, 40);
+      }
+    },
+  };
 }
 
 function addSupplierSalesTable(
@@ -241,9 +520,11 @@ function addSupplierSalesTable(
   startY: number,
   totalProfit: number,
   totalAmount: number,
+  sectionLabel: string,
 ): number {
   autoTable(doc, {
     startY,
+    ...getSupplierTablePageOptions(doc, sectionLabel),
     head: [[
       "Article",
       "Dimension",
@@ -271,30 +552,42 @@ function addSupplierSalesTable(
       fmtMoney(totalAmount),
       fmtMoney(totalProfit),
     ]],
+    showHead: "everyPage",
     headStyles: {
-      fillColor: [40, 60, 130],
-      textColor: 255,
+      fillColor: PDF_COLORS.navy,
+      textColor: PDF_COLORS.white,
       fontStyle: "bold",
       fontSize: 8,
+      cellPadding: 2.5,
     },
     footStyles: {
-      fillColor: [240, 240, 250],
-      textColor: 30,
+      fillColor: PDF_COLORS.light,
+      textColor: PDF_COLORS.navy,
       fontStyle: "bold",
       fontSize: 8,
     },
-    bodyStyles: { fontSize: 8, overflow: "linebreak", cellWidth: "wrap" },
+    alternateRowStyles: {
+      fillColor: [249, 250, 252],
+    },
+    bodyStyles: {
+      fontSize: 7.5,
+      textColor: PDF_COLORS.text,
+      overflow: "linebreak",
+      cellWidth: "wrap",
+      valign: "middle",
+      cellPadding: 2.2,
+      lineColor: [230, 233, 239],
+      lineWidth: 0.15,
+    },
     columnStyles: {
       0: { cellWidth: 30 },
-      1: { cellWidth: 33 },
-      2: { cellWidth: 18 },
+      1: { cellWidth: 30 },
+      2: { cellWidth: 17 },
       3: { cellWidth: 20 },
-      4: { cellWidth: 28, textColor: [37, 99, 235] },
+      4: { cellWidth: 29, textColor: PDF_COLORS.blue },
       5: { halign: "right", cellWidth: 25 },
       6: { halign: "right", cellWidth: 25 },
     },
-    margin: { left: 12, right: 12 },
-    tableWidth: "auto",
     didDrawCell: (data) => {
       if (data.section !== "body" || data.column.index !== 4) return;
 
@@ -313,7 +606,7 @@ function addSupplierSalesTable(
     },
   });
 
-  return ((doc as any).lastAutoTable?.finalY ?? startY) + 8;
+  return ((doc as any).lastAutoTable?.finalY ?? startY) + 9;
 }
 
 // Tableau commun pour les opérations de déduction.
@@ -322,6 +615,7 @@ function addDeductionTable(
   rows: SupplierPointDeduction[],
   startY: number,
   category: "credit_purchase" | "driver_payment" | "other",
+  sectionLabel: string,
 ): number {
   if (!rows.length) return startY;
 
@@ -346,7 +640,7 @@ function addDeductionTable(
       1: { cellWidth: 55 },
       2: { halign: "center", cellWidth: 15 },
       3: { cellWidth: 55 },
-      4: { halign: "right", cellWidth: 32 },
+      4: { halign: "right", cellWidth: 32, textColor: PDF_COLORS.red },
     };
   } else if (category === "driver_payment") {
     head = ["Date", "Motif / Désignation", "N° livreur", "Observation", "Montant"];
@@ -363,9 +657,9 @@ function addDeductionTable(
     columnStyles = {
       0: { cellWidth: 25 },
       1: { cellWidth: 43 },
-      2: { cellWidth: 35, textColor: [37, 99, 235] },
+      2: { cellWidth: 35, textColor: PDF_COLORS.blue },
       3: { cellWidth: 47 },
-      4: { halign: "right", cellWidth: 32 },
+      4: { halign: "right", cellWidth: 32, textColor: PDF_COLORS.red },
     };
   } else {
     head = ["Date", "Désignation", "Observation", "Montant"];
@@ -381,29 +675,37 @@ function addDeductionTable(
       0: { cellWidth: 28 },
       1: { cellWidth: 65 },
       2: { cellWidth: 57 },
-      3: { halign: "right", cellWidth: 32 },
+      3: { halign: "right", cellWidth: 32, textColor: PDF_COLORS.red },
     };
   }
 
   autoTable(doc, {
     startY,
+    ...getSupplierTablePageOptions(doc, sectionLabel),
     head: [head],
     body,
+    showHead: "everyPage",
     headStyles: {
-      fillColor: [40, 60, 130],
-      textColor: 255,
+      fillColor: PDF_COLORS.navy,
+      textColor: PDF_COLORS.white,
       fontStyle: "bold",
       fontSize: 8,
+      cellPadding: 2.5,
+    },
+    alternateRowStyles: {
+      fillColor: [249, 250, 252],
     },
     bodyStyles: {
-      fontSize: 8,
+      fontSize: 7.5,
+      textColor: PDF_COLORS.text,
       overflow: "linebreak",
       cellWidth: "wrap",
       valign: "middle",
+      cellPadding: 2.2,
+      lineColor: [230, 233, 239],
+      lineWidth: 0.15,
     },
     columnStyles,
-    margin: { left: 12, right: 12 },
-    tableWidth: "auto",
     didDrawCell: (data) => {
       if (
         category !== "driver_payment" ||
@@ -428,56 +730,45 @@ function addDeductionTable(
     },
   });
 
-  return ((doc as any).lastAutoTable?.finalY ?? startY) + 8;
+  return ((doc as any).lastAutoTable?.finalY ?? startY) + 9;
 }
 
-export function createSupplierPointPdf(
+export async function createSupplierPointPdf(
   report: SupplierPointReport,
   title: string,
-): jsPDF {
+): Promise<jsPDF> {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+
   const totals = getSupplierPointTotals(report);
   const hasPeriod = Boolean(report.start && report.end);
 
-  // Document header
-  doc.setFontSize(18);
-  doc.setTextColor(40, 60, 130);
-  doc.setFont("helvetica", "bold");
-  doc.text(title, pageW / 2, 18, { align: "center" });
+  const logo = await loadSupplierLogo();
+  const generatedLabel = formatGeneratedDate();
 
-  if (hasPeriod && report.start && report.end) {
-    doc.setFontSize(11);
-    doc.text(
-      `Période : ${formatPointDate(report.start)} → ${formatPointDate(report.end)}`,
-      pageW / 2,
-      25,
-      { align: "center" },
-    );
-  }
+  const periodLabel =
+    hasPeriod && report.start && report.end
+      ? `Période : ${formatPointDateLong(report.start)} — ${formatPointDateLong(report.end)}`
+      : "";
 
-  doc.setFontSize(9);
-  doc.setTextColor(110, 110, 110);
-  doc.setFont("helvetica", "normal");
-  doc.text(
-    `Généré le ${new Date().toLocaleString("fr-FR")}`,
-    pageW / 2,
-    hasPeriod ? 30 : 25,
-    { align: "center" },
-  );
-
-  let cursorY = hasPeriod ? 37 : 32;
+  let cursorY = PDF_CONTENT_TOP + 5;
 
   const sectionTitle = (label: string) => {
-    cursorY = ensurePdfSpace(doc, cursorY, 18);
-    doc.setFontSize(13);
-    doc.setTextColor(40, 60, 130);
-    doc.setFont("helvetica", "bold");
-    doc.text(label, 12, cursorY);
-    cursorY += 4;
+    cursorY = ensurePdfSpace(doc, cursorY, 27);
+    cursorY = drawSupplierSectionTitle(doc, label, cursorY);
   };
 
-  // Delivered sales
+  const emptyMessage = (message: string) => {
+    cursorY = ensurePdfSpace(doc, cursorY, 12);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(...PDF_COLORS.muted);
+    doc.text(message, PDF_MARGIN_LEFT, cursorY);
+    cursorY += 10;
+  };
+
+  // Ventes livrées.
   sectionTitle("Ventes livrées");
 
   if (report.delivered.length) {
@@ -487,15 +778,13 @@ export function createSupplierPointPdf(
       cursorY,
       totals.totalDelivered,
       totals.totalDeliveredAmount,
+      "Ventes livrées",
     );
   } else {
-    doc.setFontSize(10);
-    doc.setTextColor(150);
-    doc.text("Aucune livraison sur la période.", 12, cursorY);
-    cursorY += 8;
+    emptyMessage("Aucune livraison sur la période.");
   }
 
-  // Picked-up sales
+  // Ventes retirées.
   sectionTitle("Ventes retirées");
 
   if (report.pickedUp.length) {
@@ -505,15 +794,13 @@ export function createSupplierPointPdf(
       cursorY,
       totals.totalPickup,
       totals.totalPickupAmount,
+      "Ventes retirées",
     );
   } else {
-    doc.setFontSize(10);
-    doc.setTextColor(150);
-    doc.text("Aucun retrait sur la période.", 12, cursorY);
-    cursorY += 8;
+    emptyMessage("Aucun retrait sur la période.");
   }
 
-  // Credit purchases
+  // Articles pris à crédit.
   sectionTitle("Articles pris à crédit");
 
   if (totals.creditPurchases.length) {
@@ -522,15 +809,13 @@ export function createSupplierPointPdf(
       totals.creditPurchases,
       cursorY,
       "credit_purchase",
+      "Articles pris à crédit",
     );
   } else {
-    doc.setFontSize(10);
-    doc.setTextColor(150);
-    doc.text("Aucun article pris à crédit sur cette période.", 12, cursorY);
-    cursorY += 8;
+    emptyMessage("Aucun article pris à crédit sur cette période.");
   }
 
-  // Driver payments
+  // Avances aux livreurs.
   sectionTitle("Avances d'argent aux livreurs");
 
   if (totals.driverPayments.length) {
@@ -539,15 +824,13 @@ export function createSupplierPointPdf(
       totals.driverPayments,
       cursorY,
       "driver_payment",
+      "Avances d'argent aux livreurs",
     );
   } else {
-    doc.setFontSize(10);
-    doc.setTextColor(150);
-    doc.text("Aucune avance aux livreurs sur cette période.", 12, cursorY);
-    cursorY += 8;
+    emptyMessage("Aucune avance aux livreurs sur cette période.");
   }
 
-  // Other legacy deductions
+  // Autres déductions.
   sectionTitle("Autres déductions");
 
   if (totals.otherDeductions.length) {
@@ -556,110 +839,169 @@ export function createSupplierPointPdf(
       totals.otherDeductions,
       cursorY,
       "other",
+      "Autres déductions",
     );
   } else {
-    doc.setFontSize(10);
-    doc.setTextColor(150);
-    doc.text("Aucune autre déduction sur cette période.", 12, cursorY);
-    cursorY += 8;
+    emptyMessage("Aucune autre déduction sur cette période.");
   }
 
-  // Financial summary
-  cursorY = ensurePdfSpace(doc, cursorY, 65);
+  // Synthèse financière.
+  cursorY = ensurePdfSpace(doc, cursorY, 70);
 
-  doc.setDrawColor(40, 60, 130);
-  doc.setLineWidth(0.3);
-  doc.line(12, cursorY, pageW - 12, cursorY);
-  cursorY += 8;
+  doc.setDrawColor(...PDF_COLORS.navy);
+  doc.setLineWidth(0.45);
+  doc.line(
+    PDF_MARGIN_LEFT,
+    cursorY,
+    pageW - PDF_MARGIN_RIGHT,
+    cursorY,
+  );
+  cursorY += 9;
 
-  // Gross amount
-  doc.setFillColor(240, 240, 250);
-  doc.rect(12, cursorY - 5, pageW - 24, 10, "F");
-  doc.setTextColor(30, 30, 30);
+  // Montant brut.
+  doc.setFillColor(...PDF_COLORS.light);
+  doc.roundedRect(
+    PDF_MARGIN_LEFT,
+    cursorY - 5,
+    pageW - PDF_MARGIN_LEFT - PDF_MARGIN_RIGHT,
+    12,
+    1.5,
+    1.5,
+    "F",
+  );
+
+  doc.setTextColor(...PDF_COLORS.navy);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
-  doc.text("MONTANT BRUT DU POINT", 15, cursorY + 2);
+  doc.setFontSize(10);
+  doc.text("MONTANT BRUT DU POINT", 16, cursorY + 2.5);
   doc.text(
     fmtMoney(totals.totalGlobal),
-    pageW - 15,
-    cursorY + 2,
+    pageW - 16,
+    cursorY + 2.5,
     { align: "right" },
   );
-  cursorY += 15;
 
-  // Category totals
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.setTextColor(50, 50, 50);
+  cursorY += 17;
 
+  // Détail des déductions.
   const summaryLine = (label: string, amount: number) => {
-    cursorY = ensurePdfSpace(doc, cursorY, 10);
-    doc.text(label, 15, cursorY);
+    cursorY = ensurePdfSpace(doc, cursorY, 11);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(...PDF_COLORS.text);
+    doc.text(label, 16, cursorY);
+
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(...PDF_COLORS.red);
     doc.text(
       `- ${fmtMoney(amount)}`,
-      pageW - 15,
+      pageW - 16,
       cursorY,
       { align: "right" },
     );
+
     cursorY += 8;
   };
 
-  summaryLine("Total articles pris à crédit", totals.creditPurchasesTotal);
-  summaryLine("Total avances aux livreurs", totals.driverPaymentsTotal);
-  summaryLine("Total autres déductions", totals.otherDeductionsTotal);
+  summaryLine(
+    "Total articles pris à crédit",
+    totals.creditPurchasesTotal,
+  );
+  summaryLine(
+    "Total avances aux livreurs",
+    totals.driverPaymentsTotal,
+  );
+  summaryLine(
+    "Total autres déductions",
+    totals.otherDeductionsTotal,
+  );
 
-  cursorY = ensurePdfSpace(doc, cursorY, 18);
+  cursorY = ensurePdfSpace(doc, cursorY, 22);
 
-  doc.setDrawColor(160, 160, 160);
-  doc.line(15, cursorY - 2, pageW - 15, cursorY - 2);
-  cursorY += 5;
+  doc.setDrawColor(190, 197, 208);
+  doc.setLineWidth(0.3);
+  doc.line(
+    16,
+    cursorY - 2,
+    pageW - 16,
+    cursorY - 2,
+  );
+
+  cursorY += 6;
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
-  doc.text("TOTAL DES DÉDUCTIONS", 15, cursorY);
+  doc.setTextColor(...PDF_COLORS.text);
+  doc.text("TOTAL DES DÉDUCTIONS", 16, cursorY);
+
+  doc.setTextColor(...PDF_COLORS.red);
   doc.text(
     `- ${fmtMoney(totals.deductionsTotal)}`,
-    pageW - 15,
+    pageW - 16,
     cursorY,
     { align: "right" },
   );
-  cursorY += 12;
 
-  // Net amount payable
-  cursorY = ensurePdfSpace(doc, cursorY, 18);
+  cursorY += 13;
 
-  doc.setFillColor(40, 60, 130);
-  doc.rect(12, cursorY - 5, pageW - 24, 12, "F");
-  doc.setTextColor(255, 255, 255);
+  // Net à recevoir.
+  cursorY = ensurePdfSpace(doc, cursorY, 20);
+
+  doc.setFillColor(...PDF_COLORS.navy);
+  doc.roundedRect(
+    PDF_MARGIN_LEFT,
+    cursorY - 5,
+    pageW - PDF_MARGIN_LEFT - PDF_MARGIN_RIGHT,
+    14,
+    1.5,
+    1.5,
+    "F",
+  );
+
+  doc.setTextColor(...PDF_COLORS.white);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
-  doc.text("NET À RECEVOIR", 15, cursorY + 3);
+  doc.text("NET À RECEVOIR", 16, cursorY + 3.5);
   doc.text(
     fmtMoney(totals.remaining),
-    pageW - 15,
-    cursorY + 3,
+    pageW - 16,
+    cursorY + 3.5,
     { align: "right" },
+  );
+
+  // En-têtes et pieds de page, avec pagination.
+  drawSupplierPdfPageChrome(
+    doc,
+    title,
+    periodLabel,
+    generatedLabel,
+    logo,
   );
 
   return doc;
 }
 
-export function generateWeeklyReportPdf(report: SupplierPointReport) {
-  const doc = createSupplierPointPdf(
+export async function generateWeeklyReportPdf(
+  report: SupplierPointReport,
+): Promise<void> {
+  const doc = await createSupplierPointPdf(
     report,
-    "AllôLuxe — Point des 7 derniers jours",
+    "Point des 7 derniers jours",
   );
+
   const today = new Date().toISOString().slice(0, 10);
   doc.save(`AlloLuxe_Point_${today}.pdf`);
 }
 
-export function generatePeriodReportPdf(
+export async function generatePeriodReportPdf(
   report: SupplierPointReport & { start: string; end: string },
-) {
-  const doc = createSupplierPointPdf(
+): Promise<void> {
+  const doc = await createSupplierPointPdf(
     report,
-    "AllôLuxe — Point personnalisé",
+    "Point personnalisé",
   );
+
   doc.save(`AlloLuxe_Point_${report.start}_${report.end}.pdf`);
 }
 
