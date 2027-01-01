@@ -1,4 +1,3 @@
-
 // Client-side professional receipt PDF generator via jsPDF.
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -59,13 +58,18 @@ export async function generateReceiptPdf(r: ReceiptData): Promise<void> {
   const text: [number, number, number] = [45, 55, 72];
   const muted: [number, number, number] = [115, 125, 140];
 
-  // En-tête avec logo.
+  // Fond léger de l'en-tête.
+  doc.setFillColor(...light);
+  doc.roundedRect(8, 5, pageW - 16, 48, 2, 2, "F");
+
+  // Logo centré.
   if (logo) {
     try {
       const props = doc.getImageProperties(logo.data);
       const maxW = 28;
-      const maxH = 20;
+      const maxH = 19;
       const ratio = props.width / props.height;
+
       let imageW = maxW;
       let imageH = imageW / ratio;
 
@@ -78,7 +82,7 @@ export async function generateReceiptPdf(r: ReceiptData): Promise<void> {
         logo.data,
         logo.format,
         (pageW - imageW) / 2,
-        5,
+        6,
         imageW,
         imageH,
       );
@@ -88,33 +92,41 @@ export async function generateReceiptPdf(r: ReceiptData): Promise<void> {
   }
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(20);
+  doc.setFontSize(19);
   doc.setTextColor(...navy);
-  doc.text(SHOP_NAME || "AllôLuxe", pageW / 2, 31, { align: "center" });
+  doc.text(SHOP_NAME || "AllôLuxe", pageW / 2, 31, {
+    align: "center",
+  });
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(...muted);
   doc.text("Ameublement et décoration", pageW / 2, 36, {
     align: "center",
   });
 
-  // Numéro de téléphone actualisé sur le reçu client.
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.setTextColor(...text);
-  doc.text("Tél. : 0197483738", pageW / 2, 41, { align: "center" });
+  doc.text("Tél. : 0197483738", pageW / 2, 41, {
+    align: "center",
+  });
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
+  doc.setFontSize(7.5);
   doc.setTextColor(...muted);
+
   if (SHOP_ADDRESS) {
-    doc.text(SHOP_ADDRESS, pageW / 2, 46, { align: "center" });
+    doc.text(SHOP_ADDRESS, pageW / 2, 46, {
+      align: "center",
+      maxWidth: pageW - 28,
+    });
   }
 
+  // Séparation de l'en-tête.
   doc.setDrawColor(...navy);
-  doc.setLineWidth(0.5);
-  doc.line(12, 51, pageW - 12, 51);
+  doc.setLineWidth(0.6);
+  doc.line(12, 57, pageW - 12, 57);
 
   // Informations de vente.
   const date = new Intl.DateTimeFormat("fr-FR", {
@@ -127,25 +139,40 @@ export async function generateReceiptPdf(r: ReceiptData): Promise<void> {
     r.sale_number || r.id.slice(0, 8).toUpperCase();
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
+  doc.setFontSize(11);
   doc.setTextColor(...navy);
-  doc.text("REÇU DE VENTE", 12, 59);
+  doc.text("REÇU DE VENTE", 12, 65);
 
-  doc.setFont("helvetica", "normal");
+  // Numéro du reçu et date.
+  doc.setFillColor(...light);
+  doc.roundedRect(12, 69, pageW - 24, 15, 1.5, 1.5, "F");
+
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.setTextColor(...text);
-  doc.text(`N° : ${receiptNumber}`, 12, 66);
-  doc.text(`Date : ${date}`, pageW - 12, 66, { align: "right" });
-  doc.text(`Client : ${r.client_phone}`, 12, 72);
+  doc.text(`N° : ${receiptNumber}`, 16, 75);
+
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...muted);
+  doc.text(`Date : ${date}`, pageW - 16, 75, {
+    align: "right",
+  });
+
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...text);
+  doc.text(`Client : ${r.client_phone}`, 16, 80);
 
   if (r.walk_in) {
+    doc.setFont("helvetica", "bold");
     doc.setTextColor(...blue);
-    doc.text("Retrait boutique", pageW - 12, 72, { align: "right" });
+    doc.text("Retrait boutique", pageW - 16, 80, {
+      align: "right",
+    });
   }
 
   // Tableau des articles.
   autoTable(doc, {
-    startY: 79,
+    startY: 90,
     head: [["Article", "Qté", "Montant"]],
     body: r.items.map((it) => [
       itemLine(it),
@@ -153,13 +180,15 @@ export async function generateReceiptPdf(r: ReceiptData): Promise<void> {
       fmtMoney(it.amount),
     ]),
     foot: [["", "TOTAL", fmtMoney(r.total)]],
+    showHead: "everyPage",
     theme: "grid",
     headStyles: {
       fillColor: navy,
       textColor: 255,
       fontStyle: "bold",
       fontSize: 8,
-      cellPadding: 2.5,
+      cellPadding: 2.8,
+      halign: "left",
     },
     footStyles: {
       fillColor: light,
@@ -167,52 +196,84 @@ export async function generateReceiptPdf(r: ReceiptData): Promise<void> {
       fontStyle: "bold",
       fontSize: 10,
       cellPadding: 3,
+      lineColor: navy,
+      lineWidth: 0.35,
     },
     bodyStyles: {
       fontSize: 8,
       textColor: text,
       overflow: "linebreak",
-      cellPadding: 2.5,
+      cellPadding: 2.8,
       valign: "middle",
+      lineColor: [225, 230, 238],
+      lineWidth: 0.2,
     },
-    alternateRowStyles: { fillColor: [249, 250, 252] },
+    alternateRowStyles: {
+      fillColor: [249, 250, 252],
+    },
     columnStyles: {
       0: { cellWidth: "auto" },
       1: { halign: "center", cellWidth: 14 },
       2: { halign: "right", cellWidth: 30 },
     },
-    margin: { left: 12, right: 12, bottom: 15 },
+    margin: {
+      left: 12,
+      right: 12,
+      bottom: 20,
+    },
     tableWidth: "auto",
+    rowPageBreak: "avoid",
   });
 
-  const finalY = (doc as any).lastAutoTable?.finalY ?? 100;
+  let finalY = (doc as any).lastAutoTable?.finalY ?? 100;
+
+  // Prévoir un espace suffisant pour le tampon et la signature.
+  // Si le tableau est trop long, les éléments sont placés sur une
+  // nouvelle page au lieu de se chevaucher ou de sortir du document.
+  if (finalY + 34 > pageH - 17) {
+    doc.addPage();
+    finalY = 22;
+  }
 
   // Mention PAYÉ.
-  const stampY = Math.min(finalY + 17, pageH - 43);
+  const stampY = finalY + 13;
 
   doc.saveGraphicsState();
   doc.setTextColor(190, 45, 45);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(29);
-  (doc as any).setGState(
-    new (doc as any).GState({ opacity: 0.22 }),
-  );
-  doc.text("PAYÉ", pageW - 30, stampY, {
-    angle: -18,
-    align: "center",
-  });
-  (doc as any).setGState(
-    new (doc as any).GState({ opacity: 1 }),
-  );
+  doc.setFontSize(27);
+
+  try {
+    (doc as any).setGState(
+      new (doc as any).GState({ opacity: 0.22 }),
+    );
+
+    doc.text("PAYÉ", pageW - 30, stampY, {
+      angle: -18,
+      align: "center",
+    });
+
+    (doc as any).setGState(
+      new (doc as any).GState({ opacity: 1 }),
+    );
+  } catch {
+    doc.setTextColor(190, 45, 45);
+    doc.text("PAYÉ", pageW - 30, stampY, {
+      angle: -18,
+      align: "center",
+    });
+  }
+
   doc.restoreGraphicsState();
 
   // Signature.
-  const signatureY = Math.min(finalY + 27, pageH - 30);
+  const signatureY = finalY + 25;
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(...text);
   doc.setDrawColor(150, 155, 165);
+  doc.setLineWidth(0.3);
   doc.line(12, signatureY, 62, signatureY);
   doc.text("Le gérant — AllôLuxe", 12, signatureY + 5);
 
@@ -870,6 +931,7 @@ export async function createSupplierPointPdf(
 
   const totals = getSupplierPointTotals(report);
   const hasPeriod = Boolean(report.start && report.end);
+  const isPeriodic = title === "Point périodique";
 
   const logo = await loadSupplierLogo();
   const generatedLabel = formatGeneratedDate();
@@ -1067,9 +1129,13 @@ export async function createSupplierPointPdf(
 
   cursorY += 13;
 
-  // Net à recevoir et coordonnées Mobile Money du fournisseur.
-  // Ces coordonnées ne sont volontairement pas ajoutées au reçu client.
-  cursorY = ensurePdfSpace(doc, cursorY, 39);
+  // Net à recevoir.
+  // Les coordonnées Mobile Money sont réservées au point périodique.
+  cursorY = ensurePdfSpace(
+    doc,
+    cursorY,
+    isPeriodic ? 39 : 22,
+  );
 
   doc.setFillColor(...PDF_COLORS.navy);
   doc.roundedRect(
@@ -1095,21 +1161,24 @@ export async function createSupplierPointPdf(
 
   cursorY += 17;
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.5);
-  doc.setTextColor(...PDF_COLORS.navy);
-  doc.text("Mobile Money : 0157273720", 16, cursorY);
+  // Coordonnées bancaires / Mobile Money uniquement pour le point périodique.
+  if (isPeriodic) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...PDF_COLORS.navy);
+    doc.text("Mobile Money : 0157273720", 16, cursorY);
 
-  cursorY += 5;
+    cursorY += 5;
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.5);
-  doc.setTextColor(...PDF_COLORS.text);
-  doc.text(
-    "Titulaire : TOSSOU Sessi Wilfried Doria",
-    16,
-    cursorY,
-  );
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...PDF_COLORS.text);
+    doc.text(
+      "Titulaire : TOSSOU Sessi Wilfried Doria",
+      16,
+      cursorY,
+    );
+  }
 
   // En-têtes et pieds de page, avec pagination.
   drawSupplierPdfPageChrome(
