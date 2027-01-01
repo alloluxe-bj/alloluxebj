@@ -1,3 +1,4 @@
+
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -70,7 +71,7 @@ function DashboardPage() {
       if (!report.delivered.length && !report.pickedUp.length && !report.deductions.length) {
         toast.info("Aucune donnée sur la période sélectionnée."); return;
       }
-      generatePeriodReportPdf(report);
+      await generatePeriodReportPdf(report);
 
     } catch (e: any) { toast.error(e.message); }
     finally { setPeriodBusy(false); }
@@ -131,7 +132,7 @@ function DashboardPage() {
       if (!report.delivered.length && !report.pickedUp.length && !report.deductions.length) {
         toast.info("Aucune donnée sur les 7 derniers jours."); return;
       }
-      generateWeeklyReportPdf(report);
+      await generateWeeklyReportPdf(report);
     } catch (e: any) { toast.error(e.message); }
   }
 
