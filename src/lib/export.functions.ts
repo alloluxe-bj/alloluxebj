@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isValidSaleDate } from "./sale-date";
 
 // 7-day window (date métier — sale_date)
 function sinceDate7d(): string {
@@ -50,6 +51,7 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
     if (!allowed) throw new Error("Non autorisé");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const since = sinceDate7d();
+    const end = new Date().toISOString().slice(0, 10);
 
     const { data: livred } = await (supabaseAdmin as any)
       .from("sales")
@@ -63,6 +65,24 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
       .eq("status", "picked_up").is("deleted_at", null).gte("sale_date", since)
       .order("sale_date", { ascending: false });
 
+    const { data: deductions, error: deductionsError } = await (supabaseAdmin as any)
+      .from("supplier_deductions")
+      .select("id,title,amount,date")
+      .is("deleted_at", null)
+      .gte("date", since)
+      .lte("date", end)
+      .order("date", { ascending: true });
+    if (deductionsError) throw new Error(deductionsError.message);
+
+    const { data: deductions, error: deductionsError } = await (supabaseAdmin as any)
+      .from("supplier_deductions")
+      .select("id,title,amount,date")
+      .is("deleted_at", null)
+      .gte("date", data.start)
+      .lte("date", data.end)
+      .order("date", { ascending: true });
+    if (deductionsError) throw new Error(deductionsError.message);
+
     const mapRow = (s: any) => ({
       article: s.article as string,
       dimension: s.dimension as string,
@@ -74,8 +94,16 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
     });
 
     return {
+      start: since,
+      end,
       delivered: (livred ?? []).map(mapRow),
       pickedUp: (pickedUp ?? []).map(mapRow),
+      deductions: (deductions ?? []).map((d: any) => ({
+        id: d.id as string,
+        title: d.title as string,
+        amount: Number(d.amount),
+        date: d.date as string,
+      })),
     };
   });
 
@@ -103,6 +131,7 @@ export const exportPeriodReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { start: string; end: string }) => {
     if (!data?.start || !data?.end) throw new Error("start & end requis (YYYY-MM-DD)");
+    if (!isValidSaleDate(data.start) || !isValidSaleDate(data.end)) throw new Error("Dates invalides (YYYY-MM-DD)");
     if (data.start > data.end) throw new Error("Date de début après la date de fin");
     return data;
   })
@@ -141,5 +170,11 @@ export const exportPeriodReport = createServerFn({ method: "POST" })
       end: data.end,
       delivered: (livred ?? []).map(mapRow),
       pickedUp: (pickedUp ?? []).map(mapRow),
+      deductions: (deductions ?? []).map((d: any) => ({
+        id: d.id as string,
+        title: d.title as string,
+        amount: Number(d.amount),
+        date: d.date as string,
+      })),
     };
   });

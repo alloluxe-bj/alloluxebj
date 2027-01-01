@@ -63,8 +63,8 @@ export const ARTICLES: Record<string, ArticleConfig> = {
     label: "Duo luxe (pack)",
     promoOnly: true,
     dimensions: [
-      { label: "Pose TV 1m20 + Guéridon 70/55", supplierPrice: 28000 },
-      { label: "Pose TV 1m60 + Guéridon 90/60", supplierPrice: 38000 },
+      { label: "Pose TV 1m20 + Guéridon 70/55", supplierPrice: 36000 },
+      { label: "Pose TV 1m60 + Guéridon 90/60", supplierPrice: 45000 },
     ],
   },
   complet: {

@@ -36,6 +36,20 @@
       "when": 1796725663173,
       "tag": "0004_limit_settings_read_access",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798788269022,
+      "tag": "0005_create_supplier_deductions",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798788277044,
+      "tag": "0006_optimize_supplier_deductions_policy",
+      "breakpoints": true
     }
   ]
 }

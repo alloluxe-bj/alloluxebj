@@ -773,6 +773,40 @@ export type Database = {
         }
         Relationships: []
       }
+      supplier_deductions: {
+        Row: {
+          amount: number
+          created_at: string
+          created_by: string
+          date: string
+          deleted_at: string | null
+          id: string
+          note: string | null
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          created_by: string
+          date?: string
+          deleted_at?: string | null
+          id?: string
+          note?: string | null
+          title: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          created_by?: string
+          date?: string
+          deleted_at?: string | null
+          id?: string
+          note?: string | null
+          title?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           id: string

@@ -1,4 +1,7 @@
 # Roadmap
+- [ ] Point PDF : numéro client sur chaque vente et lien WhatsApp cliquable.
+- [ ] Duo luxe 1 : achat 36 000 FCFA (18 000 par article) ; Duo luxe 2 : achat 45 000 FCFA (22 500 par article).
+- [ ] Montants perçus à déduire : saisie avec désignation, montant et date ; affichage sur les points PDF et soustraction du reste à verser, uniquement dans la période choisie.
 - [x] Guéridon rond : achat corrigé à 5 000 FCFA et tests de gain.
 - [x] Complet 1 (Pose TV 1m20 + Guéridon 70/55 + Porte verre 1m20) : achat corrigé à 47 000 FCFA, tarifs de vente et ventes historiques inchangés.
 - [x] Antidatage à la création : date de vente choisie, classement par date métier, tests et champ contrôlé dans le navigateur, sans création connectée.

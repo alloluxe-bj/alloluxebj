@@ -9,6 +9,7 @@ import { exportWeeklyReport, exportPeriodReport } from "@/lib/export.functions";
 import { generateWeeklyReportPdf, generatePeriodReportPdf } from "@/lib/receipt";
 
 import { HolidayPromoToggle } from "@/components/HolidayPromo";
+import { SupplierDeductions } from "@/components/SupplierDeductions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fmtMoney, getArticleLabel } from "@/lib/config";
@@ -66,7 +67,7 @@ function DashboardPage() {
     setPeriodBusy(true);
     try {
       const report = await exportPeriodFn({ data: { start: periodStart, end: periodEnd } });
-      if (!report.delivered.length && !report.pickedUp.length) {
+      if (!report.delivered.length && !report.pickedUp.length && !report.deductions.length) {
         toast.info("Aucune donnée sur la période sélectionnée."); return;
       }
       generatePeriodReportPdf(report);
@@ -127,7 +128,7 @@ function DashboardPage() {
   async function downloadPdf() {
     try {
       const report = await exportFn();
-      if (!report.delivered.length && !report.pickedUp.length) {
+      if (!report.delivered.length && !report.pickedUp.length && !report.deductions.length) {
         toast.info("Aucune donnée sur les 7 derniers jours."); return;
       }
       generateWeeklyReportPdf(report);
@@ -256,6 +257,8 @@ function DashboardPage() {
           <FileText className="w-4 h-4 mr-1" /> {periodBusy ? "Génération…" : "Générer PDF"}
         </Button>
       </Card>
+
+      <SupplierDeductions start={periodStart} end={periodEnd} />
 
     </div>
   );

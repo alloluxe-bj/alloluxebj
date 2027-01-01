@@ -1,7 +1,9 @@
 // Client-side professional receipt PDF generator via jsPDF.
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { fmtMoney, getArticleLabel, SHOP_NAME, SHOP_PHONE, SHOP_ADDRESS } from "./config";
+import { fmtMoney, getArticleLabel, SHOP_NAME, SHOP_PHONE, SHOP_ADDRESS, waLink } from "./config";
+import { getSupplierPointTotals } from "./supplier-point";
+import type { SupplierPointReport, SupplierPointSale } from "./supplier-point";
 
 export type ReceiptItem = {
   article: string;
@@ -161,162 +163,186 @@ export function generateReportPdf(rows: Array<{
   doc.save(`AlloLuxe_Point_${today}.pdf`);
 }
 
-// Weekly report PDF — delivered + picked-up sales only.
+// Supplier point PDFs — delivered + picked-up sales only.
 // Aucune info interne (gains équipe, commissions) — vue fournisseur/admin propre.
-export function generateWeeklyReportPdf(report: {
-  delivered: Array<{ article: string; dimension: string; color: string; date: string; amount: number; profit: number }>;
-  pickedUp: Array<{ article: string; dimension: string; color: string; date: string; amount: number; profit: number }>;
-}) {
+function ensurePdfSpace(doc: jsPDF, y: number, needed: number): number {
+  if (y + needed > doc.internal.pageSize.getHeight() - 15) {
+    doc.addPage();
+    return 20;
+  }
+  return y;
+}
+
+function formatPointDate(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString("fr-FR");
+}
+
+function addSupplierSalesTable(
+  doc: jsPDF,
+  rows: SupplierPointSale[],
+  startY: number,
+  totalProfit: number,
+  totalAmount: number,
+): number {
+  autoTable(doc, {
+    startY,
+    head: [["Article", "Dimension", "Couleur", "Date", "Client WhatsApp", "Montant", "Profit"]],
+    body: rows.map((r) => [
+      getArticleLabel(r.article),
+      r.dimension,
+      r.color,
+      formatPointDate(r.date),
+      r.client_phone || "—",
+      fmtMoney(r.amount),
+      fmtMoney(r.profit),
+    ]),
+    foot: [["", "", "", "", "Total", fmtMoney(totalAmount), fmtMoney(totalProfit)]],
+    headStyles: { fillColor: [40, 60, 130], textColor: 255, fontStyle: "bold", fontSize: 8 },
+    footStyles: { fillColor: [240, 240, 250], textColor: 30, fontStyle: "bold", fontSize: 8 },
+    bodyStyles: { fontSize: 8, overflow: "linebreak", cellWidth: "wrap" },
+    columnStyles: {
+      0: { cellWidth: 30 },
+      1: { cellWidth: 33 },
+      2: { cellWidth: 18 },
+      3: { cellWidth: 20 },
+      4: { cellWidth: 28, textColor: [37, 99, 235] },
+      5: { halign: "right", cellWidth: 25 },
+      6: { halign: "right", cellWidth: 25 },
+    },
+    margin: { left: 12, right: 12 },
+    tableWidth: "auto",
+    didDrawCell: (data) => {
+      if (data.section !== "body" || data.column.index !== 4) return;
+      const row = rows[data.row.index];
+      const phone = row?.client_phone?.trim();
+      if (!row || !phone || phone === "—") return;
+      // The printed number remains readable; the whole cell opens WhatsApp.
+      doc.link(data.cell.x, data.cell.y, data.cell.width, data.cell.height, { url: waLink(phone) });
+    },
+  });
+  return ((doc as any).lastAutoTable?.finalY ?? startY) + 8;
+}
+
+export function createSupplierPointPdf(report: SupplierPointReport, title: string): jsPDF {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
+  const totals = getSupplierPointTotals(report);
+  const hasPeriod = Boolean(report.start && report.end);
 
   doc.setFontSize(18);
   doc.setTextColor(40, 60, 130);
   doc.setFont("helvetica", "bold");
-  doc.text("AllôLuxe — Point des 7 derniers jours", pageW / 2, 18, { align: "center" });
+  doc.text(title, pageW / 2, 18, { align: "center" });
 
-  doc.setFontSize(10);
+  if (hasPeriod && report.start && report.end) {
+    doc.setFontSize(11);
+    doc.text(`Période : ${formatPointDate(report.start)} → ${formatPointDate(report.end)}`, pageW / 2, 25, { align: "center" });
+  }
+
+  doc.setFontSize(9);
   doc.setTextColor(110, 110, 110);
   doc.setFont("helvetica", "normal");
-  doc.text(`Généré le ${new Date().toLocaleString("fr-FR")}`, pageW / 2, 25, { align: "center" });
+  doc.text(`Généré le ${new Date().toLocaleString("fr-FR")}`, pageW / 2, hasPeriod ? 30 : 25, { align: "center" });
 
-  let cursorY = 32;
-  const totalDelivered = report.delivered.reduce((a, r) => a + r.profit, 0);
-  const totalDeliveredAmount = report.delivered.reduce((a, r) => a + r.amount, 0);
-  const totalPickup = report.pickedUp.reduce((a, r) => a + r.profit, 0);
-  const totalPickupAmount = report.pickedUp.reduce((a, r) => a + r.amount, 0);
-
-  function sectionTitle(label: string) {
+  let cursorY = hasPeriod ? 37 : 32;
+  const sectionTitle = (label: string) => {
+    cursorY = ensurePdfSpace(doc, cursorY, 18);
     doc.setFontSize(13);
     doc.setTextColor(40, 60, 130);
     doc.setFont("helvetica", "bold");
     doc.text(label, 12, cursorY);
     cursorY += 4;
+  };
+
+  sectionTitle("✅ Ventes livrées");
+  if (report.delivered.length) {
+    cursorY = addSupplierSalesTable(doc, report.delivered, cursorY, totals.totalDelivered, totals.totalDeliveredAmount);
+  } else {
+    doc.setFontSize(10);
+    doc.setTextColor(150);
+    doc.text("Aucune livraison sur la période.", 12, cursorY);
+    cursorY += 8;
   }
 
-  function salesTable(rows: typeof report.delivered, totalProfit: number, totalAmount: number) {
+  sectionTitle("🏪 Ventes retirées");
+  if (report.pickedUp.length) {
+    cursorY = addSupplierSalesTable(doc, report.pickedUp, cursorY, totals.totalPickup, totals.totalPickupAmount);
+  } else {
+    doc.setFontSize(10);
+    doc.setTextColor(150);
+    doc.text("Aucun retrait sur la période.", 12, cursorY);
+    cursorY += 8;
+  }
+
+  sectionTitle("Montants perçus à déduire");
+  if (totals.deductions.length) {
     autoTable(doc, {
       startY: cursorY,
-      head: [["Article", "Dimension", "Couleur", "Date", "Montant", "Profit"]],
-      body: rows.map((r) => [
-        getArticleLabel(r.article), r.dimension, r.color,
-        new Date(r.date).toLocaleString("fr-FR"),
-        fmtMoney(r.amount), fmtMoney(r.profit),
-      ]),
-      foot: [["", "", "", "Total", fmtMoney(totalAmount), fmtMoney(totalProfit)]],
-      headStyles: { fillColor: [40, 60, 130], textColor: 255, fontStyle: "bold" },
-      footStyles: { fillColor: [240, 240, 250], textColor: 30, fontStyle: "bold" },
+      head: [["Date", "Désignation", "Montant"]],
+      body: totals.deductions.map((d) => [formatPointDate(d.date), d.title, `- ${fmtMoney(Number(d.amount))}`]),
+      foot: [["", "Total perçu", `- ${fmtMoney(totals.deductionsTotal)}`]],
+      headStyles: { fillColor: [40, 60, 130], textColor: 255, fontStyle: "bold", fontSize: 9 },
+      footStyles: { fillColor: [240, 240, 250], textColor: 30, fontStyle: "bold", fontSize: 9 },
       bodyStyles: { fontSize: 9, overflow: "linebreak", cellWidth: "wrap" },
       columnStyles: {
-        0: { cellWidth: 32 }, 1: { cellWidth: 38 }, 2: { cellWidth: 24 },
-        3: { cellWidth: 36 }, 4: { halign: "right", cellWidth: 28 }, 5: { halign: "right", cellWidth: 28 },
+        0: { cellWidth: 28 },
+        1: { cellWidth: 112 },
+        2: { halign: "right", cellWidth: 35 },
       },
       margin: { left: 12, right: 12 },
       tableWidth: "auto",
     });
     cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 8;
+  } else {
+    doc.setFontSize(10);
+    doc.setTextColor(150);
+    doc.setFont("helvetica", "normal");
+    doc.text("Aucun montant perçu sur cette période.", 12, cursorY);
+    cursorY += 8;
   }
 
-  sectionTitle("✅ Ventes livrées");
-  if (report.delivered.length) salesTable(report.delivered, totalDelivered, totalDeliveredAmount);
-  else { doc.setFontSize(10); doc.setTextColor(150); doc.text("Aucune livraison sur la période.", 12, cursorY); cursorY += 8; }
+  cursorY = ensurePdfSpace(doc, cursorY, totals.deductionsTotal > 0 ? 36 : 26);
+  doc.setDrawColor(40, 60, 130);
+  doc.setLineWidth(0.3);
+  doc.line(12, cursorY, pageW - 12, cursorY);
+  cursorY += 6;
 
-  sectionTitle("🏪 Ventes retirées");
-  if (report.pickedUp.length) salesTable(report.pickedUp, totalPickup, totalPickupAmount);
-  else { doc.setFontSize(10); doc.setTextColor(150); doc.text("Aucun retrait sur la période.", 12, cursorY); cursorY += 8; }
-
-  doc.setDrawColor(40, 60, 130); doc.setLineWidth(0.3);
-  doc.line(12, cursorY, pageW - 12, cursorY); cursorY += 6;
-
-  const totalGlobal = totalDelivered + totalPickup;
-  doc.setFillColor(40, 60, 130);
+  doc.setFillColor(240, 240, 250);
   doc.rect(12, cursorY - 4, pageW - 24, 9, "F");
-  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(12);
+  doc.setTextColor(30, 30, 30);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
   doc.text("TOTAL GLOBAL", 15, cursorY + 2);
-  doc.text(fmtMoney(totalGlobal), pageW - 15, cursorY + 2, { align: "right" });
+  doc.text(fmtMoney(totals.totalGlobal), pageW - 15, cursorY + 2, { align: "right" });
+  cursorY += 12;
 
+  if (totals.deductionsTotal > 0) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text("Montants perçus à déduire", 15, cursorY);
+    doc.text(`- ${fmtMoney(totals.deductionsTotal)}`, pageW - 15, cursorY, { align: "right" });
+    cursorY += 10;
+  }
+
+  doc.setFillColor(40, 60, 130);
+  doc.rect(12, cursorY - 4, pageW - 24, 10, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.text("RESTE À VERSER", 15, cursorY + 2);
+  doc.text(fmtMoney(totals.remaining), pageW - 15, cursorY + 2, { align: "right" });
+
+  return doc;
+}
+
+export function generateWeeklyReportPdf(report: SupplierPointReport) {
+  const doc = createSupplierPointPdf(report, "AllôLuxe — Point des 7 derniers jours");
   const today = new Date().toISOString().slice(0, 10);
   doc.save(`AlloLuxe_Point_${today}.pdf`);
 }
 
-
-// Custom period PDF — additive; identical structure to weekly, with period header.
-export function generatePeriodReportPdf(report: {
-  start: string;
-  end: string;
-  delivered: Array<{ article: string; dimension: string; color: string; date: string; amount: number; profit: number }>;
-  pickedUp: Array<{ article: string; dimension: string; color: string; date: string; amount: number; profit: number }>;
-}) {
-  const doc = new jsPDF({ unit: "mm", format: "a4" });
-  const pageW = doc.internal.pageSize.getWidth();
-
-  const startLabel = new Date(report.start).toLocaleDateString("fr-FR");
-  const endLabel = new Date(report.end).toLocaleDateString("fr-FR");
-
-  doc.setFontSize(18);
-  doc.setTextColor(40, 60, 130);
-  doc.setFont("helvetica", "bold");
-  doc.text("AllôLuxe — Point personnalisé", pageW / 2, 18, { align: "center" });
-
-  doc.setFontSize(11);
-  doc.setTextColor(40, 60, 130);
-  doc.text(`Période : ${startLabel} → ${endLabel}`, pageW / 2, 25, { align: "center" });
-
-  doc.setFontSize(9);
-  doc.setTextColor(110, 110, 110);
-  doc.setFont("helvetica", "normal");
-  doc.text(`Généré le ${new Date().toLocaleString("fr-FR")}`, pageW / 2, 30, { align: "center" });
-
-  let cursorY = 37;
-  const totalDelivered = report.delivered.reduce((a, r) => a + r.profit, 0);
-  const totalDeliveredAmount = report.delivered.reduce((a, r) => a + r.amount, 0);
-  const totalPickup = report.pickedUp.reduce((a, r) => a + r.profit, 0);
-  const totalPickupAmount = report.pickedUp.reduce((a, r) => a + r.amount, 0);
-
-  const sectionTitle = (label: string) => {
-    doc.setFontSize(13); doc.setTextColor(40, 60, 130); doc.setFont("helvetica", "bold");
-    doc.text(label, 12, cursorY); cursorY += 4;
-  };
-  const salesTable = (rows: typeof report.delivered, totalProfit: number, totalAmount: number) => {
-    autoTable(doc, {
-      startY: cursorY,
-      head: [["Article", "Dimension", "Couleur", "Date", "Montant", "Profit"]],
-      body: rows.map((r) => [
-        getArticleLabel(r.article), r.dimension, r.color,
-        new Date(r.date).toLocaleDateString("fr-FR"),
-        fmtMoney(r.amount), fmtMoney(r.profit),
-      ]),
-      foot: [["", "", "", "Total", fmtMoney(totalAmount), fmtMoney(totalProfit)]],
-      headStyles: { fillColor: [40, 60, 130], textColor: 255, fontStyle: "bold" },
-      footStyles: { fillColor: [240, 240, 250], textColor: 30, fontStyle: "bold" },
-      bodyStyles: { fontSize: 9, overflow: "linebreak", cellWidth: "wrap" },
-      columnStyles: {
-        0: { cellWidth: 32 }, 1: { cellWidth: 38 }, 2: { cellWidth: 24 },
-        3: { cellWidth: 36 }, 4: { halign: "right", cellWidth: 28 }, 5: { halign: "right", cellWidth: 28 },
-      },
-      margin: { left: 12, right: 12 }, tableWidth: "auto",
-    });
-    cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 8;
-  };
-
-  sectionTitle("✅ Ventes livrées");
-  if (report.delivered.length) salesTable(report.delivered, totalDelivered, totalDeliveredAmount);
-  else { doc.setFontSize(10); doc.setTextColor(150); doc.text("Aucune livraison sur la période.", 12, cursorY); cursorY += 8; }
-
-  sectionTitle("🏪 Ventes retirées");
-  if (report.pickedUp.length) salesTable(report.pickedUp, totalPickup, totalPickupAmount);
-  else { doc.setFontSize(10); doc.setTextColor(150); doc.text("Aucun retrait sur la période.", 12, cursorY); cursorY += 8; }
-
-  doc.setDrawColor(40, 60, 130); doc.setLineWidth(0.3);
-  doc.line(12, cursorY, pageW - 12, cursorY); cursorY += 6;
-
-  const totalGlobal = totalDelivered + totalPickup;
-  doc.setFillColor(40, 60, 130);
-  doc.rect(12, cursorY - 4, pageW - 24, 9, "F");
-  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(12);
-  doc.text("TOTAL GLOBAL", 15, cursorY + 2);
-  doc.text(fmtMoney(totalGlobal), pageW - 15, cursorY + 2, { align: "right" });
-
+export function generatePeriodReportPdf(report: SupplierPointReport & { start: string; end: string }) {
+  const doc = createSupplierPointPdf(report, "AllôLuxe — Point personnalisé");
   doc.save(`AlloLuxe_Point_${report.start}_${report.end}.pdf`);
 }
 
