@@ -1,3 +1,4 @@
+
 export type SupplierPointSale = {
   article: string;
   dimension: string;
@@ -39,8 +40,8 @@ export function filterSupplierDeductions(
   end?: string,
 ): SupplierPointDeduction[] {
   return deductions.filter((deduction) => {
-    // La période dépend de la date effective de l'opération,
-    // et non de sa date de création.
+    // La période dépend exclusivement de la date effective de l'opération.
+    // created_at est conservé pour l'audit, mais ne détermine pas la période.
     if (start && deduction.date < start) return false;
     if (end && deduction.date > end) return false;
 
@@ -50,22 +51,22 @@ export function filterSupplierDeductions(
 
 export function getSupplierPointTotals(report: SupplierPointReport) {
   const totalDelivered = report.delivered.reduce(
-    (sum, row) => sum + row.profit,
+    (sum, row) => sum + Number(row.profit || 0),
     0,
   );
 
   const totalPickup = report.pickedUp.reduce(
-    (sum, row) => sum + row.profit,
+    (sum, row) => sum + Number(row.profit || 0),
     0,
   );
 
   const totalDeliveredAmount = report.delivered.reduce(
-    (sum, row) => sum + row.amount,
+    (sum, row) => sum + Number(row.amount || 0),
     0,
   );
 
   const totalPickupAmount = report.pickedUp.reduce(
-    (sum, row) => sum + row.amount,
+    (sum, row) => sum + Number(row.amount || 0),
     0,
   );
 
@@ -75,12 +76,36 @@ export function getSupplierPointTotals(report: SupplierPointReport) {
     report.end,
   );
 
-  const deductionsTotal = deductions.reduce(
-    (sum, row) => sum + Number(row.amount),
-    0,
+  // Les anciennes opérations sans catégorie restent classées dans "other".
+  const creditPurchases = deductions.filter(
+    (row) => (row.kind ?? "other") === "credit_purchase",
   );
 
+  const driverPayments = deductions.filter(
+    (row) => row.kind === "driver_payment",
+  );
+
+  const otherDeductions = deductions.filter(
+    (row) => (row.kind ?? "other") === "other",
+  );
+
+  const sumAmounts = (rows: SupplierPointDeduction[]) =>
+    rows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+
+  const creditPurchasesTotal = sumAmounts(creditPurchases);
+  const driverPaymentsTotal = sumAmounts(driverPayments);
+  const otherDeductionsTotal = sumAmounts(otherDeductions);
+
+  const deductionsTotal =
+    creditPurchasesTotal +
+    driverPaymentsTotal +
+    otherDeductionsTotal;
+
+  // Montant brut du point fournisseur avant les déductions.
   const totalGlobal = totalDelivered + totalPickup;
+
+  // Montant restant après toutes les déductions de la période.
+  const remaining = totalGlobal - deductionsTotal;
 
   return {
     totalDelivered,
@@ -88,8 +113,19 @@ export function getSupplierPointTotals(report: SupplierPointReport) {
     totalDeliveredAmount,
     totalPickupAmount,
     totalGlobal,
+
     deductions,
     deductionsTotal,
-    remaining: totalGlobal - deductionsTotal,
+
+    creditPurchases,
+    creditPurchasesTotal,
+
+    driverPayments,
+    driverPaymentsTotal,
+
+    otherDeductions,
+    otherDeductionsTotal,
+
+    remaining,
   };
 }
