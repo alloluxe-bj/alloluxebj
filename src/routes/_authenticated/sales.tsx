@@ -96,11 +96,15 @@ function SalesPage() {
 
   const sendReceipt = useMutation({
     mutationFn: (id: string) => receiptFn({ data: { id } }),
-    onSuccess: (r: any) => {
-      generateReceiptPdf(r);
-      window.open(waLink(r.client_phone, RECEIPT_WHATSAPP_MESSAGE), "_blank");
-      toast.success("Facture téléchargée — joignez-la sur WhatsApp.");
-    },
+onSuccess: async (r: any) => {
+  const pdfPromise = generateReceiptPdf(r);
+
+  window.open(waLink(r.client_phone, RECEIPT_WHATSAPP_MESSAGE), "_blank");
+
+  await pdfPromise;
+
+  toast.success("Facture téléchargée — joignez-la sur WhatsApp.");
+},
     onError: (e: any) => toast.error(e.message),
   });
 
@@ -1087,3 +1091,4 @@ function EditSaleDialog({ sale, onClose }: { sale: any; onClose: () => void }) {
     </Dialog>
   );
 }
+
