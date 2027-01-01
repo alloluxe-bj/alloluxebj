@@ -3,18 +3,54 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isValidSaleDate } from "./sale-date";
 
-// 7-day window (date métier — sale_date)
-function sinceDate7d(): string {
-  return new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+// Date métier selon le fuseau horaire du Bénin.
+function todayBenin(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Porto-Novo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
-// V6 — profit fournisseur = amount - supplier_price
+// Début des sept derniers jours calendaires au Bénin.
+function sinceDate7d(): string {
+  const today = todayBenin();
+  const [year, month, day] = today.split("-").map(Number);
+
+  return new Date(
+    Date.UTC(year, month - 1, day - 7),
+  ).toISOString().slice(0, 10);
+}
+
+// V6 — profit fournisseur = amount - supplier_price.
 // Les gains équipe restent visibles uniquement dans le dashboard interne.
 function supplierProfit(s: any): number {
   return Number(s.amount) - Number(s.supplier_price);
 }
 
-// Delivered sales — 7 derniers jours (by sale_date).
+// Format commun des déductions fournisseur.
+function mapDeduction(d: any) {
+  return {
+    id: d.id as string,
+    title: d.title as string,
+    amount: Number(d.amount),
+    date: d.date as string,
+    kind: (d.kind ?? "other") as
+      | "credit_purchase"
+      | "driver_payment"
+      | "other",
+    quantity: d.quantity == null ? null : Number(d.quantity),
+    driver_phone: (d.driver_phone ?? null) as string | null,
+    note: (d.note ?? null) as string | null,
+    created_at: (d.created_at ?? undefined) as string | undefined,
+  };
+}
+
+const DEDUCTION_SELECT =
+  "id,title,amount,date,note,kind,quantity,driver_phone,created_at";
+
+// Delivered sales — 7 derniers jours selon sale_date.
 export const exportLivredLast7Days = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -30,6 +66,7 @@ export const exportLivredLast7Days = createServerFn({ method: "GET" })
     }
 
     const since = sinceDate7d();
+    const end = todayBenin();
 
     const { data, error } = await (supabase as any)
       .from("sales")
@@ -37,6 +74,7 @@ export const exportLivredLast7Days = createServerFn({ method: "GET" })
       .eq("status", "livre")
       .is("deleted_at", null)
       .gte("sale_date", since)
+      .lte("sale_date", end)
       .order("sale_date", { ascending: false });
 
     if (error) throw new Error(error.message);
@@ -53,7 +91,7 @@ export const exportLivredLast7Days = createServerFn({ method: "GET" })
 
 export const exportLivredLast6Days = exportLivredLast7Days;
 
-// Weekly report — delivered + picked-up.
+// Weekly report — delivered + picked-up + deductions.
 export const exportWeeklyReport = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -65,7 +103,7 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
       .eq("user_id", userId);
 
     const allowed = (roles ?? []).some(
-      (r: any) => r.role === "admin" || r.role === "supplier"
+      (r: any) => r.role === "admin" || r.role === "supplier",
     );
 
     if (!allowed) throw new Error("Non autorisé");
@@ -75,12 +113,14 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
     );
 
     const since = sinceDate7d();
-    const end = new Date().toISOString().slice(0, 10);
+    const end = todayBenin();
 
-    const { data: livred, error: livredError } = await (supabaseAdmin as any)
+    const { data: livred, error: livredError } = await (
+      supabaseAdmin as any
+    )
       .from("sales")
       .select(
-        "article,dimension,color,amount,supplier_price,sale_date,client_phone"
+        "article,dimension,color,amount,supplier_price,sale_date,client_phone",
       )
       .eq("status", "livre")
       .is("deleted_at", null)
@@ -95,7 +135,7 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
     )
       .from("sales")
       .select(
-        "article,dimension,color,amount,supplier_price,sale_date,client_phone"
+        "article,dimension,color,amount,supplier_price,sale_date,client_phone",
       )
       .eq("status", "picked_up")
       .is("deleted_at", null)
@@ -105,16 +145,18 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
 
     if (pickedUpError) throw new Error(pickedUpError.message);
 
-    // Déductions correspondant exclusivement à la période du point.
+    // Les déductions sont sélectionnées selon leur date effective.
+    // created_at est uniquement conservé comme information d'audit.
     const { data: deductions, error: deductionsError } = await (
       supabaseAdmin as any
     )
       .from("supplier_deductions")
-      .select("id,title,amount,date")
+      .select(DEDUCTION_SELECT)
       .is("deleted_at", null)
       .gte("date", since)
       .lte("date", end)
-      .order("date", { ascending: true });
+      .order("date", { ascending: true })
+      .order("id", { ascending: true });
 
     if (deductionsError) throw new Error(deductionsError.message);
 
@@ -133,12 +175,7 @@ export const exportWeeklyReport = createServerFn({ method: "GET" })
       end,
       delivered: (livred ?? []).map(mapRow),
       pickedUp: (pickedUp ?? []).map(mapRow),
-      deductions: (deductions ?? []).map((d: any) => ({
-        id: d.id as string,
-        title: d.title as string,
-        amount: Number(d.amount),
-        date: d.date as string,
-      })),
+      deductions: (deductions ?? []).map(mapDeduction),
     };
   });
 
@@ -154,7 +191,7 @@ export const getSupplierWeeklyTotal = createServerFn({ method: "GET" })
       .eq("user_id", userId);
 
     const allowed = (roles ?? []).some(
-      (r: any) => r.role === "supplier" || r.role === "admin"
+      (r: any) => r.role === "supplier" || r.role === "admin",
     );
 
     if (!allowed) throw new Error("Non autorisé");
@@ -164,7 +201,7 @@ export const getSupplierWeeklyTotal = createServerFn({ method: "GET" })
     );
 
     const since = sinceDate7d();
-    const end = new Date().toISOString().slice(0, 10);
+    const end = todayBenin();
 
     const { data: sales, error } = await (supabaseAdmin as any)
       .from("sales")
@@ -178,7 +215,7 @@ export const getSupplierWeeklyTotal = createServerFn({ method: "GET" })
 
     const total = (sales ?? []).reduce(
       (a: number, x: any) => a + supplierProfit(x),
-      0
+      0,
     );
 
     return { total };
@@ -226,7 +263,7 @@ export const exportPeriodReport = createServerFn({ method: "POST" })
     )
       .from("sales")
       .select(
-        "article,dimension,color,amount,supplier_price,sale_date,client_phone"
+        "article,dimension,color,amount,supplier_price,sale_date,client_phone",
       )
       .eq("status", "livre")
       .is("deleted_at", null)
@@ -241,7 +278,7 @@ export const exportPeriodReport = createServerFn({ method: "POST" })
     )
       .from("sales")
       .select(
-        "article,dimension,color,amount,supplier_price,sale_date,client_phone"
+        "article,dimension,color,amount,supplier_price,sale_date,client_phone",
       )
       .eq("status", "picked_up")
       .is("deleted_at", null)
@@ -256,11 +293,12 @@ export const exportPeriodReport = createServerFn({ method: "POST" })
       supabaseAdmin as any
     )
       .from("supplier_deductions")
-      .select("id,title,amount,date")
+      .select(DEDUCTION_SELECT)
       .is("deleted_at", null)
       .gte("date", data.start)
       .lte("date", data.end)
-      .order("date", { ascending: true });
+      .order("date", { ascending: true })
+      .order("id", { ascending: true });
 
     if (deductionsError) throw new Error(deductionsError.message);
 
@@ -279,11 +317,6 @@ export const exportPeriodReport = createServerFn({ method: "POST" })
       end: data.end,
       delivered: (livred ?? []).map(mapRow),
       pickedUp: (pickedUp ?? []).map(mapRow),
-      deductions: (deductions ?? []).map((d: any) => ({
-        id: d.id as string,
-        title: d.title as string,
-        amount: Number(d.amount),
-        date: d.date as string,
-      })),
+      deductions: (deductions ?? []).map(mapDeduction),
     };
   });
