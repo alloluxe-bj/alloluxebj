@@ -8,11 +8,21 @@ export type SupplierPointSale = {
   profit: number;
 };
 
+export type SupplierDeductionKind =
+  | "credit_purchase"
+  | "driver_payment"
+  | "other";
+
 export type SupplierPointDeduction = {
   id: string;
   title: string;
   amount: number;
   date: string;
+  kind?: SupplierDeductionKind;
+  quantity?: number | null;
+  driver_phone?: string | null;
+  note?: string | null;
+  created_at?: string;
 };
 
 export type SupplierPointReport = {
@@ -28,20 +38,48 @@ export function filterSupplierDeductions(
   start?: string,
   end?: string,
 ): SupplierPointDeduction[] {
-  return deductions.filter((d) => {
-    if (start && d.date < start) return false;
-    if (end && d.date > end) return false;
+  return deductions.filter((deduction) => {
+    // La période dépend de la date effective de l'opération,
+    // et non de sa date de création.
+    if (start && deduction.date < start) return false;
+    if (end && deduction.date > end) return false;
+
     return true;
   });
 }
 
 export function getSupplierPointTotals(report: SupplierPointReport) {
-  const totalDelivered = report.delivered.reduce((sum, row) => sum + row.profit, 0);
-  const totalPickup = report.pickedUp.reduce((sum, row) => sum + row.profit, 0);
-  const totalDeliveredAmount = report.delivered.reduce((sum, row) => sum + row.amount, 0);
-  const totalPickupAmount = report.pickedUp.reduce((sum, row) => sum + row.amount, 0);
-  const deductions = filterSupplierDeductions(report.deductions ?? [], report.start, report.end);
-  const deductionsTotal = deductions.reduce((sum, row) => sum + Number(row.amount), 0);
+  const totalDelivered = report.delivered.reduce(
+    (sum, row) => sum + row.profit,
+    0,
+  );
+
+  const totalPickup = report.pickedUp.reduce(
+    (sum, row) => sum + row.profit,
+    0,
+  );
+
+  const totalDeliveredAmount = report.delivered.reduce(
+    (sum, row) => sum + row.amount,
+    0,
+  );
+
+  const totalPickupAmount = report.pickedUp.reduce(
+    (sum, row) => sum + row.amount,
+    0,
+  );
+
+  const deductions = filterSupplierDeductions(
+    report.deductions ?? [],
+    report.start,
+    report.end,
+  );
+
+  const deductionsTotal = deductions.reduce(
+    (sum, row) => sum + Number(row.amount),
+    0,
+  );
+
   const totalGlobal = totalDelivered + totalPickup;
 
   return {
