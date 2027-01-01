@@ -368,7 +368,13 @@ export function getPromoGiftPricing(
     gift,
     discount,
     withGift: unitPrice * q,
-    withoutGift: (unitPrice - discount) * q,
+    // Pour l'armoire 3 battants, la vente est autorisée dès 100 000 FCFA
+    // sans cadeau. Le Sapin de Noël reste offert uniquement au tarif promo
+    // complet de 114 900 FCFA par article.
+    withoutGift:
+      article === "armoire" && dimension === "3 battants"
+        ? 100000 * q
+        : (unitPrice - discount) * q,
   };
 }
 
@@ -551,11 +557,11 @@ export function isAmountWithinLimits(amount: number, limits: PriceRange | null):
 }
 
 /**
- * Shared minimum-only validation. Catalogue maxima remain reference prices,
- * not ceilings; promotional gift thresholds determine the gift separately.
- *
- * allowHolidayPromoException must be explicitly enabled by the new-sale flow.
- * It never changes the normal price rules or the promotional gift threshold.
+ * Validation partagée du prix minimum.
+ * Les maxima du catalogue restent des prix de référence, pas des plafonds.
+ * Pendant la promotion, l'armoire 3 battants est autorisée dès 100 000 FCFA
+ * sans cadeau ; le Sapin de Noël est offert à partir de 114 900 FCFA.
+ * Hors promotion, le minimum normal de 110 000 FCFA reste inchangé.
  */
 export function isArticleAmountAllowed(
   amount: number,
@@ -564,23 +570,11 @@ export function isArticleAmountAllowed(
   tvModel?: string | null,
   quantity: number = 1,
   promo: PromoMode = "off",
-  allowHolidayPromoException: boolean = false,
 ): boolean {
   const limits = getPriceLimits(article, dimension, tvModel, quantity, promo);
 
   if (promo === "off" && isPromoOnly(article, dimension)) {
     return false;
-  }
-
-  // Exception réservée à l'armoire 3 battants lorsque la promo des fêtes
-  // est active et que le flux de nouvelle vente l'autorise explicitement.
-  if (
-    allowHolidayPromoException &&
-    promo === "on" &&
-    article === "armoire" &&
-    dimension === "3 battants"
-  ) {
-    return Number.isFinite(amount) && amount >= 100000;
   }
 
   return isAmountWithinLimits(amount, limits);
