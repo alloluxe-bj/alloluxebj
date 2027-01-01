@@ -1,3 +1,4 @@
+
 // Business configuration: articles, dimensions, supplier prices, colors,
 // pack/luxe handling, TV models, assistant gain, role-based sanitization.
 
@@ -139,8 +140,6 @@ export const ARTICLES: Record<string, ArticleConfig> = {
     ],
   },
   autre: {
-
-
     label: "Article Autre (catalogue personnalisé)",
     dimensions: [],
   },
@@ -313,7 +312,7 @@ const HOLIDAY_PROMO_GIFTS: Record<string, string> = {
   "gueridon_luxueux|90/60|": "Fleur décorative",
   "porte_verre|1m20|": "Diffuseur de senteur",
   "porte_verre|1m60|": "Diffuseur de senteur",
-  "armoire|2 battants|": "Diffuseur de senteur",
+  "armoire|1m20|": "Diffuseur de senteur",
   "armoire|3 battants|": "Sapin de Noël",
   "duo_luxe|Pose TV 1m20 + Guéridon 70/55|": "Diffuseur de senteur",
   "duo_luxe|Pose TV 1m60 + Guéridon 90/60|": "Diffuseur de senteur",
@@ -554,6 +553,9 @@ export function isAmountWithinLimits(amount: number, limits: PriceRange | null):
 /**
  * Shared minimum-only validation. Catalogue maxima remain reference prices,
  * not ceilings; promotional gift thresholds determine the gift separately.
+ *
+ * allowHolidayPromoException must be explicitly enabled by the new-sale flow.
+ * It never changes the normal price rules or the promotional gift threshold.
  */
 export function isArticleAmountAllowed(
   amount: number,
@@ -562,9 +564,25 @@ export function isArticleAmountAllowed(
   tvModel?: string | null,
   quantity: number = 1,
   promo: PromoMode = "off",
+  allowHolidayPromoException: boolean = false,
 ): boolean {
   const limits = getPriceLimits(article, dimension, tvModel, quantity, promo);
-  if (promo === "off" && isPromoOnly(article, dimension)) return false;
+
+  if (promo === "off" && isPromoOnly(article, dimension)) {
+    return false;
+  }
+
+  // Exception réservée à l'armoire 3 battants lorsque la promo des fêtes
+  // est active et que le flux de nouvelle vente l'autorise explicitement.
+  if (
+    allowHolidayPromoException &&
+    promo === "on" &&
+    article === "armoire" &&
+    dimension === "3 battants"
+  ) {
+    return Number.isFinite(amount) && amount >= 100000;
+  }
+
   return isAmountWithinLimits(amount, limits);
 }
 
